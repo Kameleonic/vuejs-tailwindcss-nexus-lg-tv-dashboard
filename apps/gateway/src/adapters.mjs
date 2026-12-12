@@ -1,0 +1,190 @@
+// Read-only local/private-network adapters for Alt-F NAS and DevSwarm.
+// Every outbound target is validated against a strict loopback/RFC1918 allowlist
+// to prevent SSRF to public or link-local metadata addresses.
+
+const ADAPTER_TIMEOUT_MS = 2000;
+
+/**
+ * Checks whether an IPv4 address is loopback (127.0.0.0/8) or RFC1918 private.
+ * Explicitly excludes link-local (169.254.0.0/16) and public ranges.
+ * @param {string} host
+ * @returns {boolean}
+ */
+function isPrivateIpv4(host) {
+  const parts = host.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^(0|[1-9][0-9]{0,2})$/.test(p) ? Number(p) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  const [a, b] = nums;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+/**
+ * Validates that a configured upstream base URL is http(s) targeting only
+ * localhost, ::1, or an RFC1918/loopback IPv4 address, with no embedded credentials.
+ * @param {string | undefined} rawUrl
+ * @returns {URL | null}
+ */
+export function parsePrivateUpstreamUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.trim() === '') return null;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  const host = parsed.hostname.toLowerCase();
+  const allowed = host === 'localhost' || host === '::1' || host === '[::1]' || isPrivateIpv4(host);
+  return allowed ? parsed : null;
+}
+
+/**
+ * Performs a bounded GET request using AbortController.
+ * @param {string} url
+ * @param {Record<string, string>} headers
+ * @param {typeof fetch} fetchImpl
+ * @param {number} timeoutMs
+ */
+async function fetchWithTimeout(url, headers, fetchImpl, timeoutMs = ADAPTER_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Probes an Alt-F 1.0 NAS read-only status endpoint (GET /cgi-bin/status.cgi).
+ * @param {{ rawUrl?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} options
+ */
+export async function probeAltFNas({ rawUrl, fetchImpl = globalThis.fetch, timeoutMs = ADAPTER_TIMEOUT_MS }) {
+  if (!rawUrl || rawUrl.trim() === '') {
+    return { id: 'nas', name: 'Network storage', state: 'unknown', detail: 'Not configured' };
+  }
+  const baseUrl = parsePrivateUpstreamUrl(rawUrl);
+  if (!baseUrl) {
+    return { id: 'nas', name: 'Network storage', state: 'unknown', detail: 'Rejected non-private host' };
+  }
+  const target = new URL('/cgi-bin/status.cgi', baseUrl).toString();
+  try {
+    const res = await fetchWithTimeout(target, { Accept: 'text/html, text/plain' }, fetchImpl, timeoutMs);
+    if (!res.ok) {
+      return { id: 'nas', name: 'Network storage', state: 'offline', detail: `HTTP ${res.status}` };
+    }
+    const text = (await res.text()).slice(0, 4096);
+    const isAltF = /alt-f/i.test(text);
+    return {
+      id: 'nas',
+      name: 'Network storage',
+      state: 'available',
+      detail: isAltF ? 'Alt-F NAS reachable' : 'NAS HTTP reachable',
+    };
+  } catch {
+    return { id: 'nas', name: 'Network storage', state: 'offline', detail: 'Unreachable' };
+  }
+}
+
+/**
+ * Probes DevSwarm read-only summary endpoint (GET /api/v1/nexus/summary).
+ * Never forwards secrets or sensitive fields into the returned service object.
+ * @param {{ rawUrl?: string, token?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} options
+ */
+export async function probeDevSwarm({ rawUrl, token, fetchImpl = globalThis.fetch, timeoutMs = ADAPTER_TIMEOUT_MS }) {
+  if (!rawUrl || rawUrl.trim() === '') {
+    return { id: 'devswarm', name: 'DevSwarm', state: 'unknown', detail: 'Not configured' };
+  }
+  const baseUrl = parsePrivateUpstreamUrl(rawUrl);
+  if (!baseUrl) {
+    return { id: 'devswarm', name: 'DevSwarm', state: 'unknown', detail: 'Rejected non-private host' };
+  }
+  const target = new URL('/api/v1/nexus/summary', baseUrl).toString();
+  const headers = { Accept: 'application/json' };
+  if (typeof token === 'string' && token.trim() !== '') {
+    headers.Authorization = `Bearer ${token.trim()}`;
+  }
+  try {
+    const res = await fetchWithTimeout(target, headers, fetchImpl, timeoutMs);
+    if (res.status === 401 || res.status === 403) {
+      return { id: 'devswarm', name: 'DevSwarm', state: 'offline', detail: 'Token rejected' };
+    }
+    if (res.status === 503) {
+      return { id: 'devswarm', name: 'DevSwarm', state: 'unknown', detail: 'Summary endpoint disabled' };
+    }
+    if (!res.ok) {
+      return { id: 'devswarm', name: 'DevSwarm', state: 'offline', detail: `HTTP ${res.status}` };
+    }
+    const body = await res.json();
+    const counts = body && typeof body.counts === 'object' && body.counts !== null ? body.counts : {};
+    const safeCounts = {
+      running: Number(counts.running) || 0,
+      queued: Number(counts.queued) || 0,
+      blocked: Number(counts.blocked) || 0,
+      needs_review: Number(counts.needs_review) || 0,
+      done_today: Number(counts.done_today) || 0,
+      projects_active: Number(counts.projects_active) || 0,
+    };
+    return {
+      id: 'devswarm',
+      name: 'DevSwarm',
+      state: 'available',
+      detail: `${safeCounts.running} running · ${safeCounts.needs_review} review`,
+      summary: {
+        emergency_stop: Boolean(body?.emergency_stop),
+        counts: safeCounts,
+        checked_at: typeof body?.checked_at === 'string' ? body.checked_at : new Date().toISOString(),
+      },
+    };
+  } catch {
+    return { id: 'devswarm', name: 'DevSwarm', state: 'offline', detail: 'Unreachable' };
+  }
+}
+
+/**
+ * Builds the aggregated /api/v1/status payload from configured adapters and doorbell state.
+ * @param {{ env?: Record<string, string | undefined>, fetchImpl?: typeof fetch, timeoutMs?: number, doorbellStatus?: unknown }} options
+ */
+export async function buildStatusPayload({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = ADAPTER_TIMEOUT_MS,
+  doorbellStatus = null,
+}) {
+  const [nas, devswarm] = await Promise.all([
+    probeAltFNas({ rawUrl: env.NEXUS_NAS_URL, fetchImpl, timeoutMs }),
+    probeDevSwarm({
+      rawUrl: env.NEXUS_DEVSWARM_URL,
+      token: env.NEXUS_DEVSWARM_TOKEN,
+      fetchImpl,
+      timeoutMs,
+    }),
+  ]);
+
+  const hasLiveAdapter = Boolean(
+    parsePrivateUpstreamUrl(env.NEXUS_NAS_URL) || parsePrivateUpstreamUrl(env.NEXUS_DEVSWARM_URL),
+  );
+
+  const services = [
+    { id: nas.id, name: nas.name, state: nas.state, detail: nas.detail },
+    { id: devswarm.id, name: devswarm.name, state: devswarm.state, detail: devswarm.detail },
+    { id: 'home-assistant', name: 'Home Assistant', state: 'unknown', detail: 'Not configured' },
+  ];
+
+  return {
+    mode: hasLiveAdapter ? 'live' : 'mock',
+    updatedAt: new Date().toISOString(),
+    services,
+    integrations: {
+      nas,
+      devswarm,
+      doorbell: doorbellStatus,
+    },
+  };
+}

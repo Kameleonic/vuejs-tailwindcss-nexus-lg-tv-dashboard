@@ -1,23 +1,30 @@
 <script setup lang="ts">
 import { nextTick, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import CapabilityPanels from '../components/CapabilityPanels.vue'
 import FeaturedMedia from '../components/FeaturedMedia.vue'
 import RecentActivity from '../components/RecentActivity.vue'
 import ServiceStatus from '../components/ServiceStatus.vue'
 import { useDashboardStore } from '../stores/dashboard'
+import { useDoorbellStore } from '../stores/doorbell'
 
 const dashboard = useDashboardStore()
+const doorbell = useDoorbellStore()
 const route = useRoute()
+const router = useRouter()
 
 function focusSection(hash: string) {
   if (!hash) return
   document.getElementById(hash.slice(1))?.focus()
 }
 
+function openDoorbellLive() {
+  void router.push({ path: '/doorbell', query: { autoplay: '1' } })
+}
+
 watch(() => route.hash, focusSection, { flush: 'post' })
 onMounted(async () => {
-  await dashboard.load()
+  await Promise.all([dashboard.load(), doorbell.fetchStatus()])
   await nextTick()
   focusSection(route.hash)
 })
@@ -48,6 +55,25 @@ onMounted(async () => {
         <ServiceStatus :services="dashboard.snapshot.services" />
         <RecentActivity :jobs="dashboard.snapshot.activeJobs" />
       </div>
+      <section class="doorbell-summary-card" aria-labelledby="front-door-card-title">
+        <div>
+          <p class="section-label">Front Door · Eufy C31</p>
+          <h2 id="front-door-card-title" class="doorbell-summary-state">
+            Status: {{ doorbell.status.state }}
+            <span v-if="doorbell.status.batteryPercent !== null" class="doorbell-summary-meta">
+              · Battery {{ doorbell.status.batteryPercent }}%
+            </span>
+          </h2>
+        </div>
+        <button
+          type="button"
+          class="feature-button doorbell-summary-btn"
+          data-spatial-focus
+          @click="openDoorbellLive"
+        >
+          View Live
+        </button>
+      </section>
       <CapabilityPanels />
       <p class="snapshot-time">
         {{ dashboard.dataSource === 'live' ? 'Live gateway snapshot' : 'Sample snapshot' }} ·

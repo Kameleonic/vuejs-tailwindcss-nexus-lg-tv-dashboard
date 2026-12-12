@@ -1,29 +1,48 @@
 import http from 'node:http';
-import { GATEWAY_HOST } from './config.mjs';
+import { GATEWAY_HOST, readDoorbellConfig } from './config.mjs';
+import { createDoorbellController } from './doorbell.mjs';
 import { sendError } from './http-response.mjs';
-import { handleRequest } from './routes.mjs';
-
-/** @returns {import('node:http').Server} */
-export function createGatewayServer() {
-  return http.createServer(onRequest);
-}
+import { createRequestHandler } from './routes.mjs';
 
 /**
- * Dispatches a request and converts unexpected failures into a generic 500 response.
- * @param {import('node:http').IncomingMessage} req
- * @param {import('node:http').ServerResponse} res
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   fetchImpl?: typeof fetch,
+ *   adapterTimeoutMs?: number,
+ *   wakeDelayMs?: number,
+ *   maxStreamSeconds?: number
+ * }} [options]
+ * @returns {import('node:http').Server}
  */
-function onRequest(req, res) {
-  try {
-    handleRequest(req, res);
-  } catch (error) {
-    console.error('Nexus gateway request failed:', error);
-    if (res.headersSent) {
-      res.destroy();
-      return;
-    }
-    sendError(res, 500, 'internal_error', 'The gateway could not process the request.');
-  }
+export function createGatewayServer(options = {}) {
+  const env = options.env ?? process.env;
+  const doorbellConfig = readDoorbellConfig(env);
+  const doorbell = createDoorbellController({
+    mode: doorbellConfig.mode,
+    maxStreamSeconds: options.maxStreamSeconds ?? doorbellConfig.maxStreamSeconds,
+    wakeDelayMs: options.wakeDelayMs,
+  });
+
+  const handleRequest = createRequestHandler({
+    env,
+    fetchImpl: options.fetchImpl,
+    adapterTimeoutMs: options.adapterTimeoutMs,
+    doorbell,
+  });
+
+  const server = http.createServer((req, res) => {
+    Promise.resolve(handleRequest(req, res)).catch((error) => {
+      console.error('Nexus gateway request failed:', error);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      sendError(res, 500, 'internal_error', 'The gateway could not process the request.');
+    });
+  });
+
+  server.on('close', () => doorbell.dispose());
+  return server;
 }
 
 /**

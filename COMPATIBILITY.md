@@ -1,6 +1,6 @@
 # Compatibility and capability matrix
 
-Status is based on sources available on 2026-12-05. On 2026-12-06 the user reported TV Software Version `23.25.55`; this is unverified and the separate webOS TV Version remains unknown. “Documented” does not mean physically tested on this unit.
+Status is based on sources available on 2026-12-05. On 2026-12-06 the user reported TV Software Version `23.25.55`, and on 2026-12-12 confirmed **webOS TV 24** (LG web engine baseline: **Chromium 108**). Vite production builds continue to target `chrome87` (webOS TV 22 floor) for broad backward compatibility across webOS 22–24. “Documented” does not mean physically tested on this unit.
 
 | Capability | Stock webOS TV 22 | Developer Mode | Root / HBC | External host or hardware | Current assessment |
 | --- | --- | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Status is based on sources available on 2026-12-05. On 2026-12-06 the user repor
 
 ## Platform facts and gates
 
-- LG maps webOS TV 22 to Chromium 87. Build browser assets against this target and feature-detect APIs; generic Chrome compatibility may differ from webOS behavior.
+- LG maps webOS TV 22 to Chromium 87 and **webOS TV 24 (confirmed target)** to **Chromium 108**. Vite continues to compile browser assets against `chrome87` as a safe compatibility floor while feature-detecting newer APIs; generic Chrome compatibility may still differ from webOS behavior.
 - LG's current webOS CLI packages apps into IPK and installs/launches them. The modern Simulator is available for TV 22 and later, but does not support DRM and differs from actual hardware media behavior.
 - Developer Mode must be extended manually while active and connected. On expiry/reboot conditions it turns off and removes apps installed through Developer Mode.
 - The current ACG guide says ACG is unsupported on TV 25 and below. Do not apply the newer permission mechanism to TV 22; use only LG-documented app APIs and validate method availability.

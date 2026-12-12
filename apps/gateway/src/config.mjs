@@ -3,10 +3,14 @@
 
 export const GATEWAY_HOST = '127.0.0.1';
 export const DEFAULT_GATEWAY_PORT = 8787;
+export const DEFAULT_DOORBELL_MODE = 'mock';
+export const DEFAULT_DOORBELL_MAX_STREAM_SECONDS = 120;
 
 const PORT_ENV_NAME = 'NEXUS_GATEWAY_PORT';
 const PORT_PATTERN = /^[1-9][0-9]{0,4}$/;
 const MAX_PORT = 65535;
+const MAX_STREAM_MIN = 5;
+const MAX_STREAM_MAX = 600;
 
 /**
  * Reads NEXUS_GATEWAY_PORT. Unset means the default port. Any other value must be
@@ -25,4 +29,23 @@ export function readGatewayPort(env = process.env) {
     );
   }
   return Number(raw);
+}
+
+/**
+ * Reads doorbell runtime config from environment variables.
+ * @param {Record<string, string | undefined>} env
+ * @returns {{ mode: 'mock' | 'eufy', maxStreamSeconds: number }}
+ */
+export function readDoorbellConfig(env = process.env) {
+  const rawMode = (env.NEXUS_DOORBELL_MODE ?? DEFAULT_DOORBELL_MODE).trim().toLowerCase();
+  const mode = rawMode === 'eufy' ? 'eufy' : 'mock';
+  const rawMax = env.NEXUS_DOORBELL_MAX_STREAM_SECONDS;
+  if (rawMax === undefined || rawMax.trim() === '') {
+    return { mode, maxStreamSeconds: DEFAULT_DOORBELL_MAX_STREAM_SECONDS };
+  }
+  const parsed = Number(rawMax);
+  if (!Number.isInteger(parsed) || parsed < MAX_STREAM_MIN || parsed > MAX_STREAM_MAX) {
+    return { mode, maxStreamSeconds: DEFAULT_DOORBELL_MAX_STREAM_SECONDS };
+  }
+  return { mode, maxStreamSeconds: parsed };
 }

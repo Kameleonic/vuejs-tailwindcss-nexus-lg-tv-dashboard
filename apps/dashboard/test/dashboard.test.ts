@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createSpatialFocusController } from '../src/composables/useSpatialNavigation.ts';
 import { createGatewayDashboardRepository } from '../src/data/dashboard.ts';
 import { useDashboardStore } from '../src/stores/dashboard.ts';
+import { useDoorbellStore } from '../src/stores/doorbell.ts';
 
 interface FakeRect {
   left: number;
@@ -194,5 +195,106 @@ describe('useDashboardStore live vs sample fallback', () => {
 
     assert.equal(store.loadStatus, 'ready');
     assert.equal(store.dataSource, 'sample');
+  });
+});
+
+describe('useDoorbellStore start, stop, ring, and offline fallback lifecycle', () => {
+  it('fetches status, starts live stream with countdown, and stops cleanly', async () => {
+    setActivePinia(createPinia());
+    const store = useDoorbellStore();
+    const expiresAt = new Date(Date.now() + 90_000).toISOString();
+
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/doorbell/status' && init?.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            model: 'Eufy Video Doorbell C31 (T8223)',
+            mode: 'mock',
+            state: 'sleeping',
+            powerMode: 'wired_or_battery',
+            batteryPercent: 86,
+            lastEvent: null,
+            session: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/v1/doorbell/stream/start' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            sessionId: 'c31-test01',
+            state: 'live',
+            streamUrl: '/api/v1/doorbell/mock/feed?session=c31-test01',
+            protocol: 'mock-live-stage',
+            expiresAt,
+            remainingSeconds: 90,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/v1/doorbell/stream/stop' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ stopped: true, reason: 'user_stopped', state: 'sleeping' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await store.fetchStatus(fakeFetch);
+    assert.equal(store.gatewayReachable, true);
+    assert.equal(store.status.state, 'sleeping');
+
+    const session = await store.startLive(fakeFetch);
+    assert.equal(session?.sessionId, 'c31-test01');
+    assert.equal(store.isLive, true);
+    assert.ok(store.remainingSeconds > 0);
+
+    const stopped = await store.stopLive(fakeFetch);
+    assert.equal(stopped, true);
+    assert.equal(store.isLive, false);
+    assert.equal(store.status.state, 'sleeping');
+    assert.equal(store.remainingSeconds, 0);
+    store.disconnectEvents();
+  });
+
+  it('surfaces and dismisses ring alert banner via mock ring trigger', async () => {
+    setActivePinia(createPinia());
+    const store = useDoorbellStore();
+
+    const ringFetch: typeof fetch = async (input) => {
+      assert.equal(String(input), '/api/v1/doorbell/mock/ring');
+      return new Response(
+        JSON.stringify({
+          type: 'ring',
+          message: 'Front Door Ringing — Press OK to View Live',
+          at: '2026-12-12T16:15:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const ok = await store.triggerMockRing(ringFetch);
+    assert.equal(ok, true);
+    assert.equal(store.ringBanner.visible, true);
+    assert.match(store.ringBanner.message, /Front Door Ringing/);
+
+    store.dismissRingBanner();
+    assert.equal(store.ringBanner.visible, false);
+    store.disconnectEvents();
+  });
+
+  it('falls back to offline state cleanly when gateway is unreachable', async () => {
+    setActivePinia(createPinia());
+    const store = useDoorbellStore();
+    const offlineFetch: typeof fetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+
+    await store.fetchStatus(offlineFetch);
+    assert.equal(store.gatewayReachable, false);
+    assert.equal(store.status.state, 'offline');
+    store.disconnectEvents();
   });
 });

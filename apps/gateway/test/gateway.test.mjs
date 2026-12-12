@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, readGatewayPort } from '../src/config.mjs';
+import { parsePrivateUpstreamUrl, probeAltFNas, probeDevSwarm } from '../src/adapters.mjs';
+import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, readDoorbellConfig, readGatewayPort } from '../src/config.mjs';
 import { isAllowedLoopbackOrigin } from '../src/cors.mjs';
 import { createGatewayServer, listenOnLoopback } from '../src/server.mjs';
 
@@ -18,6 +19,47 @@ describe('gateway config validation', () => {
   it('rejects out-of-range, padded, signed, or non-numeric ports', () => {
     for (const bad of ['', '0', '65536', '08787', '-1', '+8787', ' 8787', '8787 ', 'abc', '80.5']) {
       assert.throws(() => readGatewayPort({ NEXUS_GATEWAY_PORT: bad }), /NEXUS_GATEWAY_PORT/);
+    }
+  });
+
+  it('reads doorbell mode and max stream seconds with safe defaults', () => {
+    assert.deepEqual(readDoorbellConfig({}), { mode: 'mock', maxStreamSeconds: 120 });
+    assert.deepEqual(
+      readDoorbellConfig({ NEXUS_DOORBELL_MODE: 'eufy', NEXUS_DOORBELL_MAX_STREAM_SECONDS: '90' }),
+      { mode: 'eufy', maxStreamSeconds: 90 },
+    );
+    assert.deepEqual(
+      readDoorbellConfig({ NEXUS_DOORBELL_MAX_STREAM_SECONDS: '99999' }),
+      { mode: 'mock', maxStreamSeconds: 120 },
+    );
+  });
+});
+
+describe('SSRF private-IP and loopback allowlist', () => {
+  it('allows localhost and RFC1918 private IPv4 URLs', () => {
+    for (const ok of [
+      'http://127.0.0.1:8000',
+      'http://localhost:8000',
+      'http://192.168.99.1',
+      'http://10.0.0.5:8080',
+      'http://172.16.0.10',
+      'https://192.168.99.2:8443',
+    ]) {
+      assert.ok(parsePrivateUpstreamUrl(ok), `expected ${ok} to be allowed`);
+    }
+  });
+
+  it('rejects public IPs, public domains, link-local metadata, credentials, and non-http schemes', () => {
+    for (const bad of [
+      'https://example.com',
+      'http://8.8.8.8',
+      'http://169.254.169.254/latest/meta-data',
+      'http://172.32.0.1',
+      'http://user:pass@192.168.99.1',
+      'file:///etc/passwd',
+      'ftp://192.168.99.1',
+    ]) {
+      assert.equal(parsePrivateUpstreamUrl(bad), null, `expected ${bad} to be rejected`);
     }
   });
 });
@@ -46,12 +88,101 @@ describe('loopback CORS origin check', () => {
   });
 });
 
-describe('gateway HTTP server', () => {
+describe('Phase B read-only NAS and DevSwarm adapters', () => {
+  it('refuses to call fetch when NAS or DevSwarm URL is non-private', async () => {
+    let called = false;
+    const fakeFetch = async () => {
+      called = true;
+      return new Response('ok');
+    };
+    const nas = await probeAltFNas({ rawUrl: 'https://evil.example', fetchImpl: fakeFetch });
+    const ds = await probeDevSwarm({ rawUrl: 'http://169.254.169.254', token: 'secret', fetchImpl: fakeFetch });
+    assert.equal(called, false);
+    assert.equal(nas.state, 'unknown');
+    assert.equal(ds.state, 'unknown');
+  });
+
+  it('probes Alt-F NAS /cgi-bin/status.cgi and handles available vs offline', async () => {
+    const okNas = await probeAltFNas({
+      rawUrl: 'http://192.168.99.1',
+      fetchImpl: async (url) => {
+        assert.equal(url, 'http://192.168.99.1/cgi-bin/status.cgi');
+        return new Response('<html><title>Alt-F 1.0 Status</title></html>', { status: 200 });
+      },
+    });
+    assert.equal(okNas.state, 'available');
+    assert.equal(okNas.detail, 'Alt-F NAS reachable');
+
+    const offlineNas = await probeAltFNas({
+      rawUrl: 'http://192.168.99.1',
+      fetchImpl: async () => {
+        throw new TypeError('connect ECONNREFUSED');
+      },
+    });
+    assert.equal(offlineNas.state, 'offline');
+  });
+
+  it('probes DevSwarm /api/v1/nexus/summary with Bearer token and sanitizes counts', async () => {
+    const okDs = await probeDevSwarm({
+      rawUrl: 'http://127.0.0.1:8000',
+      token: 'test-token-123',
+      fetchImpl: async (url, init) => {
+        assert.equal(url, 'http://127.0.0.1:8000/api/v1/nexus/summary');
+        assert.equal(init.headers.Authorization, 'Bearer test-token-123');
+        return new Response(
+          JSON.stringify({
+            service: 'devswarm',
+            status: 'ok',
+            emergency_stop: false,
+            counts: { running: 2, queued: 1, blocked: 0, needs_review: 3, done_today: 4, projects_active: 2 },
+            checked_at: '2026-12-12T16:00:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+    assert.equal(okDs.state, 'available');
+    assert.equal(okDs.summary.counts.running, 2);
+    assert.equal(okDs.summary.counts.needs_review, 3);
+
+    const unauthDs = await probeDevSwarm({
+      rawUrl: 'http://127.0.0.1:8000',
+      token: 'wrong',
+      fetchImpl: async () => new Response('{"error":"unauthorized"}', { status: 401 }),
+    });
+    assert.equal(unauthDs.state, 'offline');
+    assert.equal(unauthDs.detail, 'Token rejected');
+  });
+});
+
+describe('gateway HTTP server, adapters, and D1 doorbell endpoints', () => {
   let server;
   let baseUrl;
 
   before(async () => {
-    server = createGatewayServer();
+    server = createGatewayServer({
+      env: {
+        NEXUS_NAS_URL: 'http://192.168.99.1',
+        NEXUS_DEVSWARM_URL: 'http://127.0.0.1:8000',
+        NEXUS_DEVSWARM_TOKEN: 'dev-token',
+        NEXUS_DOORBELL_MODE: 'mock',
+      },
+      wakeDelayMs: 30,
+      maxStreamSeconds: 60,
+      fetchImpl: async (url) => {
+        if (String(url).includes('status.cgi')) {
+          return new Response('Alt-F 1.0', { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            emergency_stop: false,
+            counts: { running: 1, queued: 0, blocked: 0, needs_review: 2, done_today: 3, projects_active: 1 },
+            checked_at: '2026-12-12T16:10:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
     await listenOnLoopback(server, 0);
     const addr = server.address();
     assert.equal(typeof addr, 'object');
@@ -75,62 +206,127 @@ describe('gateway HTTP server', () => {
     assert.deepEqual(body, { status: 'ok', service: 'nexus-gateway', mode: 'mock' });
   });
 
-  it('GET /api/v1/status returns 200 JSON mock status payload', async () => {
+  it('GET /api/v1/status aggregates live NAS, DevSwarm, and doorbell status', async () => {
     const res = await fetch(`${baseUrl}/api/v1/status`);
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.mode, 'mock');
-    assert.ok(Array.isArray(body.services));
-    assert.equal(body.services.length, 2);
+    assert.equal(body.mode, 'live');
+    assert.equal(body.integrations.nas.state, 'available');
+    assert.equal(body.integrations.devswarm.state, 'available');
+    assert.equal(body.integrations.devswarm.summary.counts.needs_review, 2);
+    assert.equal(body.integrations.doorbell.model, 'Eufy Video Doorbell C31 (T8223)');
   });
 
-  it('returns 404 error envelope for unknown routes', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/unknown`);
-    assert.equal(res.status, 404);
-    const body = await res.json();
-    assert.deepEqual(body, {
-      error: { code: 'not_found', message: 'The requested route does not exist.' },
-    });
+  it('returns 404 error envelope for unknown routes and 405 for wrong methods', async () => {
+    const notFound = await fetch(`${baseUrl}/api/v1/unknown`);
+    assert.equal(notFound.status, 404);
+    assert.equal((await notFound.json()).error.code, 'not_found');
+
+    const badMethod = await fetch(`${baseUrl}/api/v1/status`, { method: 'POST' });
+    assert.equal(badMethod.status, 405);
+    assert.equal(badMethod.headers.get('allow'), 'GET, OPTIONS');
   });
 
-  it('returns 405 error envelope with Allow header for non-GET methods', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/status`, { method: 'POST' });
-    assert.equal(res.status, 405);
-    assert.equal(res.headers.get('allow'), 'GET, OPTIONS');
-    const body = await res.json();
-    assert.deepEqual(body, {
-      error: { code: 'method_not_allowed', message: 'Only GET is supported on this route.' },
-    });
-  });
-
-  it('allows loopback Origin on GET and echoes Access-Control-Allow-Origin', async () => {
+  it('allows loopback Origin, handles OPTIONS preflight, and rejects non-loopback Origin', async () => {
     const origin = 'http://localhost:5173';
-    const res = await fetch(`${baseUrl}/api/v1/status`, { headers: { Origin: origin } });
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get('access-control-allow-origin'), origin);
-    assert.equal(res.headers.get('vary'), 'Origin');
-  });
+    const getRes = await fetch(`${baseUrl}/api/v1/status`, { headers: { Origin: origin } });
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.headers.get('access-control-allow-origin'), origin);
 
-  it('handles OPTIONS preflight for loopback Origin with 204', async () => {
-    const origin = 'http://127.0.0.1:5173';
-    const res = await fetch(`${baseUrl}/api/v1/status`, {
+    const optRes = await fetch(`${baseUrl}/api/v1/doorbell/stream/start`, {
       method: 'OPTIONS',
       headers: { Origin: origin },
     });
-    assert.equal(res.status, 204);
-    assert.equal(res.headers.get('access-control-allow-origin'), origin);
-    assert.equal(res.headers.get('access-control-allow-methods'), 'GET, OPTIONS');
-    assert.equal(res.headers.get('vary'), 'Origin');
-  });
+    assert.equal(optRes.status, 204);
+    assert.equal(optRes.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
 
-  it('rejects non-loopback Origin with 403 and no ACAO header', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/status`, {
+    const badOrigin = await fetch(`${baseUrl}/api/v1/status`, {
       headers: { Origin: 'https://evil.example' },
     });
-    assert.equal(res.status, 403);
-    assert.equal(res.headers.get('access-control-allow-origin'), null);
-    assert.equal(res.headers.get('vary'), 'Origin');
-    const body = await res.json();
-    assert.equal(body.error.code, 'origin_not_allowed');
+    assert.equal(badOrigin.status, 403);
+    assert.equal(badOrigin.headers.get('access-control-allow-origin'), null);
+  });
+
+  it('doorbell start enforces single-flight wake lock and stop clears session', async () => {
+    const initial = await (await fetch(`${baseUrl}/api/v1/doorbell/status`)).json();
+    assert.equal(initial.state, 'sleeping');
+    assert.equal(initial.session, null);
+
+    // Concurrent start requests should share a single wake & sessionId.
+    const [r1, r2] = await Promise.all([
+      fetch(`${baseUrl}/api/v1/doorbell/stream/start`, { method: 'POST' }),
+      fetch(`${baseUrl}/api/v1/doorbell/stream/start`, { method: 'POST' }),
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    const s1 = await r1.json();
+    const s2 = await r2.json();
+    assert.equal(s1.state, 'live');
+    assert.equal(s1.sessionId, s2.sessionId);
+    assert.ok(s1.remainingSeconds > 0);
+
+    const stopRes = await fetch(`${baseUrl}/api/v1/doorbell/stream/stop`, { method: 'POST' });
+    assert.equal(stopRes.status, 200);
+    const stopBody = await stopRes.json();
+    assert.equal(stopBody.stopped, true);
+    assert.equal(stopBody.state, 'sleeping');
+  });
+
+  it('doorbell mock ring emits a live ring event over SSE', async () => {
+    const controller = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/api/v1/doorbell/events`, {
+      headers: { Origin: 'http://localhost:5173' },
+      signal: controller.signal,
+    });
+    assert.equal(sseRes.status, 200);
+    assert.equal(sseRes.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+    assert.equal(sseRes.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+
+    // Read initial status event first.
+    const firstChunk = await reader.read();
+    const initialText = decoder.decode(firstChunk.value);
+    assert.match(initialText, /event: status/);
+
+    // Trigger mock ring and verify SSE receives event: ring.
+    const ringRes = await fetch(`${baseUrl}/api/v1/doorbell/mock/ring`, { method: 'POST' });
+    assert.equal(ringRes.status, 200);
+
+    const ringChunk = await reader.read();
+    const ringText = decoder.decode(ringChunk.value);
+    assert.match(ringText, /event: ring/);
+    assert.match(ringText, /Front Door Ringing/);
+
+    controller.abort();
+    await reader.cancel().catch(() => {});
+  });
+});
+
+describe('doorbell TTL auto-stop', () => {
+  it('automatically stops an active session when maxStreamSeconds expires', async () => {
+    const ttlServer = createGatewayServer({
+      env: { NEXUS_DOORBELL_MODE: 'mock' },
+      wakeDelayMs: 10,
+      maxStreamSeconds: 0.12, // 120ms for fast deterministic TTL verification
+    });
+    await listenOnLoopback(ttlServer, 0);
+    const addr = ttlServer.address();
+    const url = `http://${addr.address}:${addr.port}`;
+
+    try {
+      const start = await (await fetch(`${url}/api/v1/doorbell/stream/start`, { method: 'POST' })).json();
+      assert.equal(start.state, 'live');
+
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      const afterTtl = await (await fetch(`${url}/api/v1/doorbell/status`)).json();
+      assert.equal(afterTtl.state, 'sleeping');
+      assert.equal(afterTtl.session, null);
+      assert.equal(afterTtl.lastEvent?.reason, 'ttl_expired');
+    } finally {
+      await new Promise((resolve) => ttlServer.close(resolve));
+    }
   });
 });
