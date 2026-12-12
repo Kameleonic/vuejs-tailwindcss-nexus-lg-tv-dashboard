@@ -50,7 +50,7 @@ export interface GatewayRepositoryOptions {
   fallback?: DashboardRepository
 }
 
-const DEFAULT_GATEWAY_TIMEOUT_MS = 1800
+const DEFAULT_GATEWAY_TIMEOUT_MS = 5000
 
 function toServiceState(state: string | undefined): ServiceState {
   if (state === 'available' || state === 'offline' || state === 'unknown') {

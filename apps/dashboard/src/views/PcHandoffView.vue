@@ -39,7 +39,7 @@ async function probeHandoffHost() {
   if (typeof globalThis.fetch !== 'function') return
   const auth = useGatewayAuthStore()
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 1800)
+  const timer = setTimeout(() => controller.abort(), 5000)
   try {
     const res = await fetch(auth.apiUrl('/api/v1/handoff/status'), {
       headers: { Accept: 'application/json', ...auth.authHeaders() },

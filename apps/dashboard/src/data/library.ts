@@ -105,7 +105,7 @@ interface GatewayLibraryResponse {
 
 export function createGatewayLibraryRepository(options: GatewayLibraryOptions = {}): LibraryRepository {
   const endpoint = options.endpoint ?? '/api/v1/library'
-  const timeoutMs = options.timeoutMs ?? 2000
+  const timeoutMs = options.timeoutMs ?? 5000
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
   const fallback = options.fallback ?? sampleLibrary
 

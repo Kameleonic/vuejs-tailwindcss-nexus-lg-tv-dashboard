@@ -31,7 +31,7 @@ export interface RingBannerState {
 }
 
 const DEFAULT_MODEL = 'Eufy Video Doorbell C31 (T8223)'
-const REQUEST_TIMEOUT_MS = 2500
+const REQUEST_TIMEOUT_MS = 5000
 const RING_BANNER_TTL_MS = 20000
 
 function offlineStatus(): DoorbellStatus {

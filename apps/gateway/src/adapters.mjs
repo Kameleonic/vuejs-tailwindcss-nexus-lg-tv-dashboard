@@ -2,7 +2,7 @@
 // Every outbound target is validated against a strict loopback/RFC1918 allowlist
 // to prevent SSRF to public or link-local metadata addresses.
 
-const ADAPTER_TIMEOUT_MS = 2000;
+const ADAPTER_TIMEOUT_MS = 1000;
 
 /**
  * Checks whether an IPv4 address is loopback (127.0.0.0/8) or RFC1918 private.
