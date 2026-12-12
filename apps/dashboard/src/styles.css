@@ -70,6 +70,7 @@ kbd { @apply font-sans font-semibold; display: inline-block; min-width: 5ch; mar
   background: #0a1014;
 }
 .dashboard-header h1 { @apply font-semibold; font-size: clamp(26px, 2.1vw, 40px); letter-spacing: -0.035em; }
+.header-actions { @apply flex items-center gap-3 flex-wrap; }
 .simulator-label {
   @apply font-semibold whitespace-nowrap rounded-full;
   padding: 9px 15px;
@@ -79,6 +80,21 @@ kbd { @apply font-sans font-semibold; display: inline-block; min-width: 5ch; mar
   font-size: clamp(11px, 0.82vw, 15px);
   letter-spacing: 0.12em;
 }
+.simulator-label[data-mode='live'] {
+  border-color: #4f9e8f;
+  background: #14332d;
+  color: #b4f5e7;
+}
+.refresh-button {
+  @apply font-semibold rounded-lg whitespace-nowrap;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #34575a;
+  background: #122126;
+  color: #eaf0ef;
+  font-size: clamp(13px, 0.95vw, 17px);
+}
+.refresh-button:disabled { opacity: 0.6; cursor: wait; }
 
 .feature {
   @apply relative flex items-center overflow-hidden;
@@ -286,8 +302,8 @@ progress::-moz-progress-bar { background: var(--teal); }
 
 @media (max-width: 700px) {
   .rail { position: sticky; top: 0; width: auto; padding: 14px 20px; overflow: visible; }
-  .rail-nav { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
-  .rail-nav a { min-height: 44px; padding: 0 9px; }
+  .rail-nav { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin-top: 12px; padding-bottom: 4px; }
+  .rail-nav a { flex: 0 0 auto; min-height: 44px; padding: 0 12px; white-space: nowrap; }
   .nav-icon, .rail-help { display: none; }
   .dashboard { margin-left: 0; padding: 22px 16px; }
   .dashboard-header { position: static; flex-wrap: wrap; }

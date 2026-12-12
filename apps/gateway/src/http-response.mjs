@@ -1,8 +1,12 @@
 // JSON response helpers. Every response carries the same content and cache headers.
-// CORS headers are deliberately absent in this slice.
 
 const BASE_HEADERS = Object.freeze({
   'Content-Type': 'application/json; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+});
+
+const NO_CONTENT_HEADERS = Object.freeze({
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
 });
@@ -21,6 +25,19 @@ export function sendJson(res, statusCode, body, extraHeaders = {}) {
     'Content-Length': Buffer.byteLength(payload),
   });
   res.end(payload);
+}
+
+/**
+ * Sends a 204 No Content response (for example, CORS preflight).
+ * @param {import('node:http').ServerResponse} res
+ * @param {Record<string, string>} [extraHeaders]
+ */
+export function sendNoContent(res, extraHeaders = {}) {
+  res.writeHead(204, {
+    ...NO_CONTENT_HEADERS,
+    ...extraHeaders,
+  });
+  res.end();
 }
 
 /**

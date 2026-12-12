@@ -37,7 +37,7 @@ function nearestControl(
   return nearest
 }
 
-export function useSpatialNavigation(): SpatialFocusController {
+export function createSpatialFocusController(): SpatialFocusController {
   function handleKey(event: KeyboardEvent) {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return false
     const active = document.activeElement
@@ -56,15 +56,22 @@ export function useSpatialNavigation(): SpatialFocusController {
     const controls = Array.from(document.querySelectorAll<HTMLElement>('[data-spatial-focus]'))
       .filter((control) => control.getClientRects().length > 0 && !control.matches(':disabled'))
     const next = active && active !== document.body ? nearestControl(active, controls, direction) : nav
-    next?.focus()
+    if (!next) return false
+    next.focus()
     return true
   }
 
+  return { handleKey }
+}
+
+export function useSpatialNavigation(): SpatialFocusController {
+  const controller = createSpatialFocusController()
+
   function onKeydown(event: KeyboardEvent) {
-    if (handleKey(event)) event.preventDefault()
+    if (controller.handleKey(event)) event.preventDefault()
   }
 
   onMounted(() => window.addEventListener('keydown', onKeydown))
   onUnmounted(() => window.removeEventListener('keydown', onKeydown))
-  return { handleKey }
+  return controller
 }

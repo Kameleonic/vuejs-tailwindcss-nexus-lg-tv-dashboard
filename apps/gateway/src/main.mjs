@@ -1,8 +1,37 @@
 import { GATEWAY_HOST, readGatewayPort } from './config.mjs';
 import { createGatewayServer, listenOnLoopback } from './server.mjs';
 
+const SHUTDOWN_TIMEOUT_MS = 5000;
+
 function describeSystemError(error) {
   return error?.code ?? 'unknown error';
+}
+
+/**
+ * Registers graceful SIGINT/SIGTERM shutdown handlers for the HTTP server.
+ * @param {import('node:http').Server} server
+ */
+function registerShutdownHandlers(server) {
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}; shutting down Nexus gateway.`);
+    const timer = setTimeout(() => {
+      console.error('Nexus gateway shutdown timed out; forcing exit.');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    timer.unref();
+    server.close((error) => {
+      clearTimeout(timer);
+      if (error) {
+        console.error(`Nexus gateway close error (${describeSystemError(error)}).`);
+        process.exitCode = 1;
+      }
+    });
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
 }
 
 async function main() {
@@ -32,6 +61,7 @@ async function main() {
     server.close();
     process.exitCode = 1;
   });
+  registerShutdownHandlers(server);
   console.log(`Nexus gateway (mock mode) listening on http://${GATEWAY_HOST}:${port}`);
 }
 

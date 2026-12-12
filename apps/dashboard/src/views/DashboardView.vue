@@ -27,7 +27,20 @@ onMounted(async () => {
   <main class="dashboard">
     <header class="dashboard-header">
       <h1>Dashboard</h1>
-      <span class="simulator-label">SIMULATOR · SAMPLE DATA</span>
+      <div class="header-actions">
+        <span class="simulator-label" :data-mode="dashboard.dataSource">
+          {{ dashboard.dataSource === 'live' ? 'LIVE · LOCAL GATEWAY' : 'SAMPLE DATA' }}
+        </span>
+        <button
+          type="button"
+          class="refresh-button"
+          data-spatial-focus
+          :disabled="dashboard.loadStatus === 'loading'"
+          @click="dashboard.load()"
+        >
+          {{ dashboard.loadStatus === 'loading' ? 'Refreshing…' : 'Refresh' }}
+        </button>
+      </div>
     </header>
     <template v-if="dashboard.snapshot">
       <FeaturedMedia :media="dashboard.snapshot.featuredMedia" />
@@ -37,7 +50,8 @@ onMounted(async () => {
       </div>
       <CapabilityPanels />
       <p class="snapshot-time">
-        Sample snapshot · <time :datetime="dashboard.snapshot.updatedAt">
+        {{ dashboard.dataSource === 'live' ? 'Live gateway snapshot' : 'Sample snapshot' }} ·
+        <time :datetime="dashboard.snapshot.updatedAt">
           {{ new Date(dashboard.snapshot.updatedAt).toLocaleString([], { timeZone: 'UTC', timeZoneName: 'short' }) }}
         </time>
       </p>

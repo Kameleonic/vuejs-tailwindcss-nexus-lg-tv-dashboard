@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import type { HandoffScreen } from '../data/pcHandoff'
 
 const props = defineProps<{ screen: HandoffScreen }>()
 const heading = ref<HTMLElement>()
 
 // No actions exist on this screen, so focus the heading; Esc or Left returns to the rail.
-onMounted(() => heading.value?.focus())
+function focusHeading() {
+  heading.value?.focus()
+}
+
+onMounted(focusHeading)
+watch(() => props.screen.id, focusHeading, { flush: 'post' })
 </script>
 
 <template>
