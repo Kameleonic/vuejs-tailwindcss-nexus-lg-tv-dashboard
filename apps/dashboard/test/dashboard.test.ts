@@ -3,8 +3,10 @@ import { afterEach, describe, it } from 'node:test';
 import { createPinia, setActivePinia } from 'pinia';
 import { createSpatialFocusController } from '../src/composables/useSpatialNavigation.ts';
 import { createGatewayDashboardRepository } from '../src/data/dashboard.ts';
+import { createGatewayLibraryRepository } from '../src/data/library.ts';
 import { useDashboardStore } from '../src/stores/dashboard.ts';
 import { useDoorbellStore } from '../src/stores/doorbell.ts';
+import { useLibraryStore } from '../src/stores/library.ts';
 
 interface FakeRect {
   left: number;
@@ -296,5 +298,52 @@ describe('useDoorbellStore start, stop, ring, and offline fallback lifecycle', (
     assert.equal(store.gatewayReachable, false);
     assert.equal(store.status.state, 'offline');
     store.disconnectEvents();
+  });
+});
+
+describe('useLibraryStore live vs sample fallback', () => {
+  it('loads opaque-ID live media catalog when gateway returns live items', async () => {
+    setActivePinia(createPinia());
+    const store = useLibraryStore();
+    const liveFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          mode: 'live',
+          items: [
+            {
+              id: '0123456789abcdef',
+              title: 'Demo Reel',
+              mediaType: 'video',
+              extension: 'mp4',
+              sizeBytes: 10485760,
+              streamUrl: '/api/v1/library/items/0123456789abcdef/stream',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    await store.load(createGatewayLibraryRepository({ fetchImpl: liveFetch, timeoutMs: 200 }));
+
+    assert.equal(store.loadStatus, 'ready');
+    assert.equal(store.dataSource, 'live');
+    assert.equal(store.items.length, 1);
+    assert.equal(store.items[0].streamUrl, '/api/v1/library/items/0123456789abcdef/stream');
+  });
+
+  it('falls back to sample library when gateway is offline or returns sample mode', async () => {
+    setActivePinia(createPinia());
+    const store = useLibraryStore();
+    const sampleFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ mode: 'sample', items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    await store.load(createGatewayLibraryRepository({ fetchImpl: sampleFetch, timeoutMs: 200 }));
+
+    assert.equal(store.loadStatus, 'ready');
+    assert.equal(store.dataSource, 'sample');
+    assert.equal(store.items.length, 5);
   });
 });

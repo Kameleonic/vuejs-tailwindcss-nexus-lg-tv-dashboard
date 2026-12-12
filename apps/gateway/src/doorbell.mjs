@@ -1,27 +1,48 @@
 import crypto from 'node:crypto';
+import { parsePrivateUpstreamUrl, parsePrivateWsUrl } from './adapters.mjs';
 import { DEFAULT_DOORBELL_MAX_STREAM_SECONDS, DEFAULT_DOORBELL_MODE } from './config.mjs';
 
 const DOORBELL_MODEL = 'Eufy Video Doorbell C31 (T8223)';
 const DEFAULT_WAKE_DELAY_MS = 250;
 const RING_AUTO_CLEAR_MS = 20000;
 const SSE_HEARTBEAT_MS = 25000;
+const WS_CONNECT_TIMEOUT_MS = 3000;
 
 /**
- * Creates a bounded, single-flight Eufy C31 doorbell controller with mock provider & SSE fan-out.
- * @param {{ mode?: 'mock' | 'eufy', maxStreamSeconds?: number, wakeDelayMs?: number }} [options]
+ * Creates a bounded, single-flight Eufy C31 doorbell controller supporting both
+ * mock mode and live eufy-security-ws + go2rtc bridge mode (D3).
+ * @param {{
+ *   mode?: 'mock' | 'eufy',
+ *   maxStreamSeconds?: number,
+ *   wakeDelayMs?: number,
+ *   eufyWsUrl?: string,
+ *   eufyDeviceSerial?: string,
+ *   go2rtcUrl?: string,
+ *   go2rtcStream?: string,
+ *   createWebSocket?: (url: string) => WebSocket
+ * }} [options]
  */
 export function createDoorbellController(options = {}) {
   const mode = options.mode ?? DEFAULT_DOORBELL_MODE;
   const maxStreamSeconds = options.maxStreamSeconds ?? DEFAULT_DOORBELL_MAX_STREAM_SECONDS;
   const wakeDelayMs = options.wakeDelayMs ?? DEFAULT_WAKE_DELAY_MS;
+  const eufyWsUrl = parsePrivateWsUrl(options.eufyWsUrl);
+  const go2rtcUrl = parsePrivateUpstreamUrl(options.go2rtcUrl);
+  const eufyDeviceSerial = options.eufyDeviceSerial;
+  const go2rtcStream = options.go2rtcStream || 'doorbell_c31';
+  const createWebSocket = options.createWebSocket ?? ((url) => new globalThis.WebSocket(url));
+
+  const eufyConfigured = Boolean(mode === 'eufy' && eufyWsUrl && go2rtcUrl && eufyDeviceSerial);
 
   /** @type {'sleeping' | 'waking' | 'live' | 'ringing' | 'offline'} */
-  let state = mode === 'mock' ? 'sleeping' : 'offline';
+  let state = mode === 'mock' || eufyConfigured ? 'sleeping' : 'offline';
   let lastEvent = null;
   let activeSession = null;
   let pendingStart = null;
   let ttlTimer = null;
   let ringTimer = null;
+  let eufySocket = null;
+  let disposed = false;
   /** @type {Set<import('node:http').ServerResponse>} */
   const sseClients = new Set();
 
@@ -79,13 +100,156 @@ export function createDoorbellController(options = {}) {
     }
   }
 
+  function emitRing(sourceMessage = 'Front Door Ringing — Press OK to View Live') {
+    const at = new Date().toISOString();
+    if (state !== 'live' && state !== 'waking') {
+      state = 'ringing';
+      clearRingTimer();
+      ringTimer = setTimeout(() => {
+        if (state === 'ringing') {
+          state = 'sleeping';
+        }
+      }, RING_AUTO_CLEAR_MS);
+      ringTimer.unref();
+    }
+    const payload = {
+      type: 'ring',
+      model: DOORBELL_MODEL,
+      state,
+      at,
+      message: sourceMessage,
+    };
+    lastEvent = { type: 'ring', at };
+    broadcast('ring', payload);
+    return payload;
+  }
+
+  function sendEufyCommand(ws, command, extra = {}) {
+    if (!ws || ws.readyState !== 1) return;
+    const messageId = `nexus-${crypto.randomBytes(4).toString('hex')}`;
+    ws.send(JSON.stringify({ messageId, command, ...extra }));
+  }
+
+  function handleEufyMessage(rawData) {
+    let msg;
+    try {
+      msg = JSON.parse(typeof rawData === 'string' ? rawData : String(rawData));
+    } catch {
+      return;
+    }
+    if (msg?.type !== 'event' || msg?.event?.source !== 'device') return;
+    if (eufyDeviceSerial && msg.event.serialNumber && msg.event.serialNumber !== eufyDeviceSerial) {
+      return;
+    }
+    const evName = String(msg.event.event ?? '').toLowerCase();
+    if (evName === 'rings' || evName === 'ring') {
+      emitRing('Front Door Ringing — Press OK to View Live');
+    } else if (evName === 'motion detected' || evName === 'motion_detected') {
+      const at = new Date().toISOString();
+      lastEvent = { type: 'motion', at };
+      broadcast('motion', { type: 'motion', model: DOORBELL_MODEL, at });
+    }
+  }
+
+  function ensureEufySocket() {
+    if (eufySocket && eufySocket.readyState === 1) {
+      return Promise.resolve(eufySocket);
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const ws = createWebSocket(eufyWsUrl.toString());
+      eufySocket = ws;
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          ws.close();
+        } catch {
+          // Ignore close errors.
+        }
+        reject(new Error('eufy_ws_timeout'));
+      }, WS_CONNECT_TIMEOUT_MS);
+      timer.unref();
+
+      const onOpen = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        sendEufyCommand(ws, 'start_listening');
+        resolve(ws);
+      };
+
+      const onError = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('eufy_ws_error'));
+      };
+
+      const onClose = () => {
+        if (eufySocket === ws) eufySocket = null;
+      };
+
+      const onMessage = (event) => {
+        handleEufyMessage(event?.data ?? event);
+      };
+
+      if (typeof ws.addEventListener === 'function') {
+        ws.addEventListener('open', onOpen);
+        ws.addEventListener('error', onError);
+        ws.addEventListener('close', onClose);
+        ws.addEventListener('message', onMessage);
+      } else {
+        ws.onopen = onOpen;
+        ws.onerror = onError;
+        ws.onclose = onClose;
+        ws.onmessage = onMessage;
+      }
+
+      if (ws.readyState === 1) {
+        onOpen();
+      }
+    });
+  }
+
+  function activateSession({ streamUrl, protocol }) {
+    const nowMs = Date.now();
+    const expiresAtMs = nowMs + maxStreamSeconds * 1000;
+    const sessionId = `c31-${crypto.randomBytes(6).toString('hex')}`;
+    activeSession = {
+      sessionId,
+      streamUrl,
+      protocol,
+      startedAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      expiresAtMs,
+    };
+    state = 'live';
+    lastEvent = { type: 'stream_live', sessionId, at: activeSession.startedAt };
+    clearTtlTimer();
+    ttlTimer = setTimeout(() => stopStream('ttl_expired'), maxStreamSeconds * 1000);
+    ttlTimer.unref();
+
+    const snapshot = formatSession();
+    broadcast('stream_live', snapshot);
+    return snapshot;
+  }
+
   function stopStream(reason = 'user_stopped') {
     clearTtlTimer();
     clearRingTimer();
     const previousSessionId = activeSession?.sessionId ?? null;
     activeSession = null;
     pendingStart = null;
-    state = mode === 'mock' ? 'sleeping' : 'offline';
+    if (mode === 'eufy' && eufySocket && eufySocket.readyState === 1 && eufyDeviceSerial) {
+      try {
+        sendEufyCommand(eufySocket, 'device.stop_livestream', { serialNumber: eufyDeviceSerial });
+      } catch {
+        // Best-effort stop command.
+      }
+    }
+    state = mode === 'mock' || eufyConfigured ? 'sleeping' : 'offline';
     const at = new Date().toISOString();
     lastEvent = { type: 'stream_stopped', reason, at };
     broadcast('stream_stopped', { sessionId: previousSessionId, reason, state, at });
@@ -93,12 +257,13 @@ export function createDoorbellController(options = {}) {
   }
 
   async function startStream() {
-    if (mode !== 'mock') {
+    if (mode === 'eufy' && !eufyConfigured) {
       return {
         error: {
-          status: 501,
+          status: 503,
           code: 'eufy_provider_not_configured',
-          message: 'Native Eufy C31 provider is planned for D3. Use mock mode for local testing.',
+          message:
+            'Configure private NEXUS_EUFY_WS_URL, NEXUS_EUFY_DEVICE_SERIAL, and NEXUS_GO2RTC_URL to enable live Eufy mode.',
         },
       };
     }
@@ -116,33 +281,47 @@ export function createDoorbellController(options = {}) {
     lastEvent = { type: 'stream_waking', at: wakingAt };
     broadcast('stream_waking', { model: DOORBELL_MODEL, state, at: wakingAt });
 
+    if (mode === 'eufy') {
+      pendingStart = (async () => {
+        try {
+          const ws = await ensureEufySocket();
+          if (state !== 'waking' || disposed) {
+            return { data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } };
+          }
+          sendEufyCommand(ws, 'device.start_livestream', { serialNumber: eufyDeviceSerial });
+          const streamUrl = new URL(
+            `/api/stream.mp4?src=${encodeURIComponent(go2rtcStream)}`,
+            go2rtcUrl,
+          ).toString();
+          return { data: activateSession({ streamUrl, protocol: 'mse-mp4' }) };
+        } catch {
+          state = 'offline';
+          return {
+            error: {
+              status: 502,
+              code: 'eufy_bridge_unreachable',
+              message: 'Could not reach local eufy-security-ws bridge.',
+            },
+          };
+        } finally {
+          pendingStart = null;
+        }
+      })();
+      return pendingStart;
+    }
+
     pendingStart = new Promise((resolve) => {
       const wakeTimer = setTimeout(() => {
-        // If stopStream() ran while waking, abort activation cleanly.
-        if (state !== 'waking') {
+        if (state !== 'waking' || disposed) {
           pendingStart = null;
           resolve({ data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } });
           return;
         }
-        const nowMs = Date.now();
-        const expiresAtMs = nowMs + maxStreamSeconds * 1000;
-        const sessionId = `c31-${crypto.randomBytes(6).toString('hex')}`;
-        activeSession = {
-          sessionId,
-          streamUrl: `/api/v1/doorbell/mock/feed?session=${sessionId}`,
+        const previewId = crypto.randomBytes(4).toString('hex');
+        const snapshot = activateSession({
+          streamUrl: `/api/v1/doorbell/mock/feed?preview=${previewId}`,
           protocol: 'mock-live-stage',
-          startedAt: new Date(nowMs).toISOString(),
-          expiresAt: new Date(expiresAtMs).toISOString(),
-          expiresAtMs,
-        };
-        state = 'live';
-        lastEvent = { type: 'stream_live', sessionId, at: activeSession.startedAt };
-        clearTtlTimer();
-        ttlTimer = setTimeout(() => stopStream('ttl_expired'), maxStreamSeconds * 1000);
-        ttlTimer.unref();
-
-        const snapshot = formatSession();
-        broadcast('stream_live', snapshot);
+        });
         pendingStart = null;
         resolve({ data: snapshot });
       }, wakeDelayMs);
@@ -162,27 +341,7 @@ export function createDoorbellController(options = {}) {
         },
       };
     }
-    const at = new Date().toISOString();
-    if (state !== 'live' && state !== 'waking') {
-      state = 'ringing';
-      clearRingTimer();
-      ringTimer = setTimeout(() => {
-        if (state === 'ringing') {
-          state = 'sleeping';
-        }
-      }, RING_AUTO_CLEAR_MS);
-      ringTimer.unref();
-    }
-    const payload = {
-      type: 'ring',
-      model: DOORBELL_MODEL,
-      state,
-      at,
-      message: 'Front Door Ringing — Press OK to View Live',
-    };
-    lastEvent = { type: 'ring', at };
-    broadcast('ring', payload);
-    return { data: payload };
+    return { data: emitRing('Front Door Ringing — Press OK to View Live') };
   }
 
   /**
@@ -221,8 +380,17 @@ export function createDoorbellController(options = {}) {
   }
 
   function dispose() {
+    disposed = true;
     clearTtlTimer();
     clearRingTimer();
+    if (eufySocket) {
+      try {
+        eufySocket.close();
+      } catch {
+        // Ignore close errors.
+      }
+      eufySocket = null;
+    }
     for (const res of sseClients) {
       try {
         res.end();

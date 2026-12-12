@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { parsePrivateUpstreamUrl, probeAltFNas, probeDevSwarm } from '../src/adapters.mjs';
+import { parsePrivateUpstreamUrl, parsePrivateWsUrl, probeAltFNas, probeDevSwarm, probeSunshine } from '../src/adapters.mjs';
 import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, readDoorbellConfig, readGatewayPort } from '../src/config.mjs';
 import { isAllowedLoopbackOrigin } from '../src/cors.mjs';
 import { createGatewayServer, listenOnLoopback } from '../src/server.mjs';
@@ -23,15 +26,22 @@ describe('gateway config validation', () => {
   });
 
   it('reads doorbell mode and max stream seconds with safe defaults', () => {
-    assert.deepEqual(readDoorbellConfig({}), { mode: 'mock', maxStreamSeconds: 120 });
-    assert.deepEqual(
-      readDoorbellConfig({ NEXUS_DOORBELL_MODE: 'eufy', NEXUS_DOORBELL_MAX_STREAM_SECONDS: '90' }),
-      { mode: 'eufy', maxStreamSeconds: 90 },
-    );
-    assert.deepEqual(
-      readDoorbellConfig({ NEXUS_DOORBELL_MAX_STREAM_SECONDS: '99999' }),
-      { mode: 'mock', maxStreamSeconds: 120 },
-    );
+    const def = readDoorbellConfig({});
+    assert.equal(def.mode, 'mock');
+    assert.equal(def.maxStreamSeconds, 120);
+    assert.equal(def.go2rtcStream, 'doorbell_c31');
+
+    const custom = readDoorbellConfig({
+      NEXUS_DOORBELL_MODE: 'eufy',
+      NEXUS_DOORBELL_MAX_STREAM_SECONDS: '90',
+      NEXUS_EUFY_WS_URL: 'ws://127.0.0.1:3000',
+      NEXUS_GO2RTC_URL: 'http://127.0.0.1:1984',
+    });
+    assert.equal(custom.mode, 'eufy');
+    assert.equal(custom.maxStreamSeconds, 90);
+    assert.equal(custom.eufyWsUrl, 'ws://127.0.0.1:3000');
+
+    assert.equal(readDoorbellConfig({ NEXUS_DOORBELL_MAX_STREAM_SECONDS: '99999' }).maxStreamSeconds, 120);
   });
 });
 
@@ -328,5 +338,150 @@ describe('doorbell TTL auto-stop', () => {
     } finally {
       await new Promise((resolve) => ttlServer.close(resolve));
     }
+  });
+});
+
+describe('D3 Eufy WebSocket doorbell provider', () => {
+  it('sends start/stop livestream commands, returns go2rtc mp4 URL, and forwards ring events', async () => {
+    const sent = [];
+    const listeners = new Map();
+    const fakeWs = {
+      readyState: 1,
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      send(data) {
+        sent.push(JSON.parse(data));
+      },
+      close() {
+        this.readyState = 3;
+      },
+      emit(type, payload) {
+        for (const fn of listeners.get(type) ?? []) fn(payload);
+      },
+    };
+
+    assert.ok(parsePrivateWsUrl('ws://127.0.0.1:3000'));
+    assert.equal(parsePrivateWsUrl('wss://evil.example'), null);
+
+    const eufyServer = createGatewayServer({
+      env: {
+        NEXUS_DOORBELL_MODE: 'eufy',
+        NEXUS_EUFY_WS_URL: 'ws://127.0.0.1:3000',
+        NEXUS_EUFY_DEVICE_SERIAL: 'T822300001',
+        NEXUS_GO2RTC_URL: 'http://127.0.0.1:1984',
+        NEXUS_GO2RTC_STREAM: 'doorbell_c31',
+      },
+      maxStreamSeconds: 0.2,
+      createWebSocket: () => fakeWs,
+    });
+    await listenOnLoopback(eufyServer, 0);
+    const addr = eufyServer.address();
+    const url = `http://${addr.address}:${addr.port}`;
+
+    try {
+      const sseController = new AbortController();
+      const sseRes = await fetch(`${url}/api/v1/doorbell/events`, { signal: sseController.signal });
+      const reader = sseRes.body.getReader();
+      const decoder = new TextDecoder();
+      await reader.read(); // initial status event
+
+      const startRes = await fetch(`${url}/api/v1/doorbell/stream/start`, { method: 'POST' });
+      assert.equal(startRes.status, 200);
+      const session = await startRes.json();
+      assert.equal(session.protocol, 'mse-mp4');
+      assert.equal(session.streamUrl, 'http://127.0.0.1:1984/api/stream.mp4?src=doorbell_c31');
+      assert.ok(sent.some((m) => m.command === 'start_listening'));
+      assert.ok(sent.some((m) => m.command === 'device.start_livestream' && m.serialNumber === 'T822300001'));
+
+      // Read stream_waking and stream_live chunks then simulate a Eufy ring event over WS.
+      await reader.read();
+      await reader.read();
+      fakeWs.emit('message', {
+        data: JSON.stringify({
+          type: 'event',
+          event: { source: 'device', event: 'rings', serialNumber: 'T822300001' },
+        }),
+      });
+      const ringChunk = await reader.read();
+      assert.match(decoder.decode(ringChunk.value), /event: ring/);
+
+      const stopRes = await fetch(`${url}/api/v1/doorbell/stream/stop`, { method: 'POST' });
+      assert.equal(stopRes.status, 200);
+      assert.ok(sent.some((m) => m.command === 'device.stop_livestream' && m.serialNumber === 'T822300001'));
+
+      sseController.abort();
+      await reader.cancel().catch(() => {});
+    } finally {
+      await new Promise((resolve) => eufyServer.close(resolve));
+    }
+  });
+});
+
+describe('Phase C opaque-ID media catalog and Sunshine handoff probe', () => {
+  let tmpDir;
+  let mediaServer;
+  let baseUrl;
+
+  before(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-media-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'Sample_Clip.mp4'), Buffer.from('0123456789abcdefghijklmnopqrstuvwxyz'));
+    fs.writeFileSync(path.join(tmpDir, 'notes.txt'), 'ignored file');
+
+    mediaServer = createGatewayServer({
+      env: {
+        NEXUS_MEDIA_ROOT: tmpDir,
+        NEXUS_SUNSHINE_URL: 'http://127.0.0.1:47990',
+      },
+      fetchImpl: async () => new Response('Unauthorized', { status: 401 }),
+    });
+    await listenOnLoopback(mediaServer, 0);
+    const addr = mediaServer.address();
+    baseUrl = `http://${addr.address}:${addr.port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => mediaServer.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('lists media with opaque SHA-256 IDs and never leaks raw filesystem paths', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/library`);
+    assert.equal(res.status, 200);
+    const rawText = await res.text();
+    assert.equal(rawText.includes(tmpDir), false);
+    const body = JSON.parse(rawText);
+    assert.equal(body.mode, 'live');
+    assert.equal(body.items.length, 1);
+    assert.match(body.items[0].id, /^[0-9a-f]{16}$/);
+    assert.equal(body.items[0].title, 'Sample Clip');
+    assert.equal(body.items[0].streamUrl, `/api/v1/library/items/${body.items[0].id}/stream`);
+  });
+
+  it('streams media with HTTP Range 206 Partial Content and rejects unknown IDs with 404', async () => {
+    const list = await (await fetch(`${baseUrl}/api/v1/library`)).json();
+    const item = list.items[0];
+
+    const rangeRes = await fetch(`${baseUrl}${item.streamUrl}`, {
+      headers: { Range: 'bytes=0-9' },
+    });
+    assert.equal(rangeRes.status, 206);
+    assert.equal(rangeRes.headers.get('content-range'), 'bytes 0-9/36');
+    assert.equal(rangeRes.headers.get('accept-ranges'), 'bytes');
+    assert.equal(await rangeRes.text(), '0123456789');
+
+    const missingRes = await fetch(`${baseUrl}/api/v1/library/items/deadbeefdeadbeef/stream`);
+    assert.equal(missingRes.status, 404);
+  });
+
+  it('probes Sunshine host via /api/v1/handoff/status and rejects non-private hosts', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/handoff/status`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.host.state, 'available');
+
+    const rejected = await probeSunshine({ rawUrl: 'https://public.example:47990' });
+    assert.equal(rejected.state, 'unknown');
   });
 });

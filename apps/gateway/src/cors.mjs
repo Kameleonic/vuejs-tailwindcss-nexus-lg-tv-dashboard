@@ -49,7 +49,7 @@ export function evaluateCors(origin) {
       Vary: 'Origin',
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Accept',
+      'Access-Control-Allow-Headers': 'Content-Type, Accept, Range',
     },
   };
 }

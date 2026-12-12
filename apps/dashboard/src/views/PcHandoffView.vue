@@ -1,16 +1,64 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { HandoffScreen } from '../data/pcHandoff'
+
+interface HandoffStatusResponse {
+  host?: {
+    state?: 'available' | 'offline' | 'unknown'
+    detail?: string
+  }
+}
 
 const props = defineProps<{ screen: HandoffScreen }>()
 const heading = ref<HTMLElement>()
+const hostState = ref<'available' | 'offline' | 'unknown'>('unknown')
+const hostDetail = ref('Unconfigured')
 
-// No actions exist on this screen, so focus the heading; Esc or Left returns to the rail.
+const badgeText = computed(() => {
+  if (hostState.value === 'available') return 'SUNSHINE HOST · ONLINE'
+  if (hostState.value === 'offline') return 'SUNSHINE HOST · OFFLINE'
+  return 'SUNSHINE HOST · UNCONFIGURED'
+})
+
+const statusLine = computed(() => {
+  if (hostState.value === 'available') return `Sunshine PC host: Online (${hostDetail.value})`
+  if (hostState.value === 'offline') return `Sunshine PC host: Offline (${hostDetail.value})`
+  return props.screen.status
+})
+
+async function probeHandoffHost() {
+  if (typeof globalThis.fetch !== 'function') return
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 1800)
+  try {
+    const res = await fetch('/api/v1/handoff/status', {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+    if (!res.ok) return
+    const payload = (await res.json()) as HandoffStatusResponse
+    const nextState = payload?.host?.state
+    if (nextState === 'available' || nextState === 'offline' || nextState === 'unknown') {
+      hostState.value = nextState
+      hostDetail.value = payload?.host?.detail || nextState
+    }
+  } catch {
+    hostState.value = 'unknown'
+    hostDetail.value = 'Unconfigured'
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// Focus the heading on entry and route switch; Esc or Left returns to the rail.
 function focusHeading() {
   heading.value?.focus()
 }
 
-onMounted(focusHeading)
+onMounted(() => {
+  focusHeading()
+  void probeHandoffHost()
+})
 watch(() => props.screen.id, focusHeading, { flush: 'post' })
 </script>
 
@@ -18,13 +66,15 @@ watch(() => props.screen.id, focusHeading, { flush: 'post' })
   <main class="dashboard" :aria-labelledby="`${props.screen.id}-title`">
     <header class="dashboard-header">
       <h1 :id="`${props.screen.id}-title`" ref="heading" tabindex="-1">{{ props.screen.title }}</h1>
-      <span class="simulator-label">NOT CONNECTED · NOT CONFIGURED</span>
+      <span class="simulator-label" :data-mode="hostState === 'available' ? 'live' : 'sample'">
+        {{ badgeText }}
+      </span>
     </header>
 
     <div class="handoff">
       <section class="handoff-status" aria-labelledby="handoff-state">
         <p id="handoff-state" class="section-label">Status</p>
-        <p class="handoff-state-text" data-state="disconnected">{{ props.screen.status }}</p>
+        <p class="handoff-state-text" :data-state="hostState">{{ statusLine }}</p>
         <p class="handoff-summary">{{ props.screen.summary }}</p>
       </section>
 

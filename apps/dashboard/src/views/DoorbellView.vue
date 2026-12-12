@@ -30,6 +30,16 @@ const stateLabel = computed(() => {
   }
 })
 
+const isRealVideoStream = computed(() => {
+  const session = doorbell.status.session
+  if (!session?.streamUrl) return false
+  return (
+    session.protocol === 'mse-mp4' ||
+    /^https?:\/\//i.test(session.streamUrl) ||
+    /\.(mp4|m3u8)(\?|$)/i.test(session.streamUrl)
+  )
+})
+
 function onBeforeUnload() {
   if (!doorbell.isLive && !doorbell.isWaking) return
   if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
@@ -87,13 +97,23 @@ onBeforeUnmount(() => {
           <span class="live-dot">● LIVE</span>
           <span class="countdown-pill">Auto-stop in {{ formattedCountdown }}</span>
         </div>
-        <p class="doorbell-stage-title">Front Door · Mock Live Stage</p>
-        <p class="doorbell-stage-note">
-          Session {{ doorbell.status.session.sessionId }} · Protocol {{ doorbell.status.session.protocol }}
-        </p>
-        <p class="doorbell-stage-note">
-          Press Stop or Back/Esc at any time to immediately end the stream and preserve battery.
-        </p>
+        <video
+          v-if="isRealVideoStream"
+          :src="doorbell.status.session.streamUrl"
+          class="doorbell-video"
+          autoplay
+          playsinline
+          controls
+        />
+        <template v-else>
+          <p class="doorbell-stage-title">Front Door · Mock Live Stage</p>
+          <p class="doorbell-stage-note">
+            Session {{ doorbell.status.session.sessionId }} · Protocol {{ doorbell.status.session.protocol }}
+          </p>
+          <p class="doorbell-stage-note">
+            Press Stop or Back/Esc at any time to immediately end the stream and preserve battery.
+          </p>
+        </template>
       </div>
 
       <div v-else class="doorbell-stage-inner">

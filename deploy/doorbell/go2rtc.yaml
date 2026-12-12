@@ -1,0 +1,8 @@
+api:
+  listen: ":1984"
+
+streams:
+  # Replace the placeholder source with your local eufy-security-ws RTSP/P2P relay
+  # or Home Assistant / ffmpeg feed once verified on your LAN.
+  doorbell_c31:
+    - "ffmpeg:http://eufy-security-ws:3000#video=copy#audio=aac"

@@ -1,0 +1,27 @@
+services:
+  eufy-security-ws:
+    image: bropat/eufy-security-ws:latest
+    container_name: nexus-eufy-security-ws
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      USERNAME: ${EUFY_SHARED_EMAIL}
+      PASSWORD: ${EUFY_SHARED_PASSWORD}
+      COUNTRY: ${EUFY_COUNTRY:-GB}
+      TRUSTED_DEVICE_NAME: ${EUFY_TRUSTED_DEVICE_NAME:-nexus-gateway}
+      EVENT_DURATION_SECONDS: "10"
+    volumes:
+      - eufy_ws_data:/data
+
+  go2rtc:
+    image: alexxit/go2rtc:latest
+    container_name: nexus-go2rtc
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1984:1984"
+    volumes:
+      - ./go2rtc.yaml:/config/go2rtc.yaml:ro
+
+volumes:
+  eufy_ws_data:

@@ -24,12 +24,13 @@ function isPrivateIpv4(host) {
 }
 
 /**
- * Validates that a configured upstream base URL is http(s) targeting only
- * localhost, ::1, or an RFC1918/loopback IPv4 address, with no embedded credentials.
+ * Validates that a configured upstream base URL uses an allowed protocol and targets
+ * only localhost, ::1, or an RFC1918/loopback IPv4 address, with no embedded credentials.
  * @param {string | undefined} rawUrl
+ * @param {readonly string[]} [allowedProtocols]
  * @returns {URL | null}
  */
-export function parsePrivateUpstreamUrl(rawUrl) {
+export function parsePrivateUpstreamUrl(rawUrl, allowedProtocols = ['http:', 'https:']) {
   if (typeof rawUrl !== 'string' || rawUrl.trim() === '') return null;
   let parsed;
   try {
@@ -37,11 +38,20 @@ export function parsePrivateUpstreamUrl(rawUrl) {
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (!allowedProtocols.includes(parsed.protocol)) return null;
   if (parsed.username !== '' || parsed.password !== '') return null;
   const host = parsed.hostname.toLowerCase();
   const allowed = host === 'localhost' || host === '::1' || host === '[::1]' || isPrivateIpv4(host);
   return allowed ? parsed : null;
+}
+
+/**
+ * Validates a private/loopback WebSocket URL (ws: or wss:).
+ * @param {string | undefined} rawUrl
+ * @returns {URL | null}
+ */
+export function parsePrivateWsUrl(rawUrl) {
+  return parsePrivateUpstreamUrl(rawUrl, ['ws:', 'wss:']);
 }
 
 /**
@@ -148,6 +158,36 @@ export async function probeDevSwarm({ rawUrl, token, fetchImpl = globalThis.fetc
 }
 
 /**
+ * Probes a local Sunshine PC streaming host (private/loopback allowlisted, 2s timeout).
+ * HTTP 200, 401, or 403 indicates Sunshine is online and responding.
+ * @param {{ rawUrl?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} options
+ */
+export async function probeSunshine({ rawUrl, fetchImpl = globalThis.fetch, timeoutMs = ADAPTER_TIMEOUT_MS }) {
+  if (!rawUrl || rawUrl.trim() === '') {
+    return { id: 'sunshine', name: 'Sunshine PC host', state: 'unknown', detail: 'Unconfigured' };
+  }
+  const baseUrl = parsePrivateUpstreamUrl(rawUrl);
+  if (!baseUrl) {
+    return { id: 'sunshine', name: 'Sunshine PC host', state: 'unknown', detail: 'Rejected non-private host' };
+  }
+  const target = new URL('/', baseUrl).toString();
+  try {
+    const res = await fetchWithTimeout(target, { Accept: 'text/html, application/json' }, fetchImpl, timeoutMs);
+    if (res.ok || res.status === 401 || res.status === 403) {
+      return {
+        id: 'sunshine',
+        name: 'Sunshine PC host',
+        state: 'available',
+        detail: res.ok ? 'Online' : 'Online (auth enabled)',
+      };
+    }
+    return { id: 'sunshine', name: 'Sunshine PC host', state: 'offline', detail: `HTTP ${res.status}` };
+  } catch {
+    return { id: 'sunshine', name: 'Sunshine PC host', state: 'offline', detail: 'Offline' };
+  }
+}
+
+/**
  * Builds the aggregated /api/v1/status payload from configured adapters and doorbell state.
  * @param {{ env?: Record<string, string | undefined>, fetchImpl?: typeof fetch, timeoutMs?: number, doorbellStatus?: unknown }} options
  */
@@ -157,7 +197,7 @@ export async function buildStatusPayload({
   timeoutMs = ADAPTER_TIMEOUT_MS,
   doorbellStatus = null,
 }) {
-  const [nas, devswarm] = await Promise.all([
+  const [nas, devswarm, sunshine] = await Promise.all([
     probeAltFNas({ rawUrl: env.NEXUS_NAS_URL, fetchImpl, timeoutMs }),
     probeDevSwarm({
       rawUrl: env.NEXUS_DEVSWARM_URL,
@@ -165,15 +205,19 @@ export async function buildStatusPayload({
       fetchImpl,
       timeoutMs,
     }),
+    probeSunshine({ rawUrl: env.NEXUS_SUNSHINE_URL, fetchImpl, timeoutMs }),
   ]);
 
   const hasLiveAdapter = Boolean(
-    parsePrivateUpstreamUrl(env.NEXUS_NAS_URL) || parsePrivateUpstreamUrl(env.NEXUS_DEVSWARM_URL),
+    parsePrivateUpstreamUrl(env.NEXUS_NAS_URL) ||
+      parsePrivateUpstreamUrl(env.NEXUS_DEVSWARM_URL) ||
+      parsePrivateUpstreamUrl(env.NEXUS_SUNSHINE_URL),
   );
 
   const services = [
     { id: nas.id, name: nas.name, state: nas.state, detail: nas.detail },
     { id: devswarm.id, name: devswarm.name, state: devswarm.state, detail: devswarm.detail },
+    { id: sunshine.id, name: sunshine.name, state: sunshine.state, detail: sunshine.detail },
     { id: 'home-assistant', name: 'Home Assistant', state: 'unknown', detail: 'Not configured' },
   ];
 
@@ -184,6 +228,7 @@ export async function buildStatusPayload({
     integrations: {
       nas,
       devswarm,
+      sunshine,
       doorbell: doorbellStatus,
     },
   };

@@ -416,6 +416,55 @@ progress::-moz-progress-bar { background: var(--teal); }
 .doorbell-meta dt { color: var(--muted); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.08em; }
 .doorbell-meta dd { margin-top: 4px; color: #eaf0ef; font-weight: 500; }
 
+.doorbell-video {
+  width: 100%;
+  max-height: 54vh;
+  border-radius: 12px;
+  background: #000;
+}
+
+.detail-actions {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+.detail-actions .feature-button { margin-top: 0; }
+.detail-secondary-btn { min-height: 52px; padding: 0 22px; }
+
+.player-overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 36px;
+  background: rgba(6, 11, 14, 0.96);
+}
+.player-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.player-title {
+  font-size: clamp(20px, 1.8vw, 32px);
+  font-weight: 600;
+  color: #eaf0ef;
+}
+.player-video {
+  flex: 1;
+  width: 100%;
+  max-height: calc(100vh - 110px);
+  border-radius: 14px;
+  background: #000;
+}
+
 [data-spatial-focus] { transition: background-color 150ms ease, color 150ms ease; }
 [data-spatial-focus]:hover { background: #325256; color: #f1f7f7; }
 :focus-visible { outline: 3px solid var(--teal); outline-offset: 4px; }

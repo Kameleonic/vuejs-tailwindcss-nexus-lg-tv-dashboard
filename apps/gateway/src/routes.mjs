@@ -1,13 +1,16 @@
-import { buildStatusPayload } from './adapters.mjs';
+import { buildStatusPayload, probeSunshine } from './adapters.mjs';
 import { evaluateCors } from './cors.mjs';
 import { sendError, sendJson, sendNoContent } from './http-response.mjs';
 import { HEALTH_BODY } from './mock-status.mjs';
 
 const PLACEHOLDER_BASE = 'http://127.0.0.1';
+const LIBRARY_STREAM_PATTERN = /^\/api\/v1\/library\/items\/([a-zA-Z0-9_-]+)\/stream$/;
 
 const ROUTE_METHODS = new Map([
   ['/health', ['GET', 'OPTIONS']],
   ['/api/v1/status', ['GET', 'OPTIONS']],
+  ['/api/v1/handoff/status', ['GET', 'OPTIONS']],
+  ['/api/v1/library', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/status', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/events', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/stream/start', ['POST', 'OPTIONS']],
@@ -29,11 +32,17 @@ function readPathname(target) {
 }
 
 /**
- * Creates a request handler bound to runtime env, fetch implementation, and doorbell controller.
- * @param {{ env?: Record<string, string | undefined>, fetchImpl?: typeof fetch, adapterTimeoutMs?: number, doorbell: ReturnType<import('./doorbell.mjs').createDoorbellController> }} context
+ * Creates a request handler bound to runtime env, fetch implementation, library, and doorbell controller.
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   fetchImpl?: typeof fetch,
+ *   adapterTimeoutMs?: number,
+ *   doorbell: ReturnType<import('./doorbell.mjs').createDoorbellController>,
+ *   library: ReturnType<import('./library.mjs').createMediaLibrary>
+ * }} context
  */
 export function createRequestHandler(context) {
-  const { env = process.env, fetchImpl = globalThis.fetch, adapterTimeoutMs, doorbell } = context;
+  const { env = process.env, fetchImpl = globalThis.fetch, adapterTimeoutMs, doorbell, library } = context;
 
   /**
    * @param {import('node:http').IncomingMessage} req
@@ -59,7 +68,8 @@ export function createRequestHandler(context) {
       return;
     }
 
-    const allowedMethods = ROUTE_METHODS.get(pathname);
+    const streamMatch = LIBRARY_STREAM_PATTERN.exec(pathname);
+    const allowedMethods = streamMatch ? ['GET', 'OPTIONS'] : ROUTE_METHODS.get(pathname);
     if (!allowedMethods) {
       sendError(res, 404, 'not_found', 'The requested route does not exist.', cors.headers);
       return;
@@ -82,6 +92,11 @@ export function createRequestHandler(context) {
       return;
     }
 
+    if (streamMatch) {
+      library.streamItem(streamMatch[1], req, res, cors.headers);
+      return;
+    }
+
     if (pathname === '/health') {
       sendJson(res, 200, HEALTH_BODY, cors.headers);
       return;
@@ -95,6 +110,21 @@ export function createRequestHandler(context) {
         doorbellStatus: doorbell.getStatus(),
       });
       sendJson(res, 200, payload, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/handoff/status') {
+      const host = await probeSunshine({
+        rawUrl: env.NEXUS_SUNSHINE_URL,
+        fetchImpl,
+        timeoutMs: adapterTimeoutMs,
+      });
+      sendJson(res, 200, { host, updatedAt: new Date().toISOString() }, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/library') {
+      sendJson(res, 200, library.listItems(), cors.headers);
       return;
     }
 

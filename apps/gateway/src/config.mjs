@@ -34,18 +34,24 @@ export function readGatewayPort(env = process.env) {
 /**
  * Reads doorbell runtime config from environment variables.
  * @param {Record<string, string | undefined>} env
- * @returns {{ mode: 'mock' | 'eufy', maxStreamSeconds: number }}
  */
 export function readDoorbellConfig(env = process.env) {
   const rawMode = (env.NEXUS_DOORBELL_MODE ?? DEFAULT_DOORBELL_MODE).trim().toLowerCase();
   const mode = rawMode === 'eufy' ? 'eufy' : 'mock';
   const rawMax = env.NEXUS_DOORBELL_MAX_STREAM_SECONDS;
-  if (rawMax === undefined || rawMax.trim() === '') {
-    return { mode, maxStreamSeconds: DEFAULT_DOORBELL_MAX_STREAM_SECONDS };
+  let maxStreamSeconds = DEFAULT_DOORBELL_MAX_STREAM_SECONDS;
+  if (rawMax !== undefined && rawMax.trim() !== '') {
+    const parsed = Number(rawMax);
+    if (Number.isInteger(parsed) && parsed >= MAX_STREAM_MIN && parsed <= MAX_STREAM_MAX) {
+      maxStreamSeconds = parsed;
+    }
   }
-  const parsed = Number(rawMax);
-  if (!Number.isInteger(parsed) || parsed < MAX_STREAM_MIN || parsed > MAX_STREAM_MAX) {
-    return { mode, maxStreamSeconds: DEFAULT_DOORBELL_MAX_STREAM_SECONDS };
-  }
-  return { mode, maxStreamSeconds: parsed };
+  return {
+    mode,
+    maxStreamSeconds,
+    eufyWsUrl: env.NEXUS_EUFY_WS_URL?.trim() || undefined,
+    eufyDeviceSerial: env.NEXUS_EUFY_DEVICE_SERIAL?.trim() || undefined,
+    go2rtcUrl: env.NEXUS_GO2RTC_URL?.trim() || undefined,
+    go2rtcStream: env.NEXUS_GO2RTC_STREAM?.trim() || 'doorbell_c31',
+  };
 }

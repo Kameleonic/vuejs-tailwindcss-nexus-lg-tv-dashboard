@@ -2,6 +2,7 @@ import http from 'node:http';
 import { GATEWAY_HOST, readDoorbellConfig } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
 import { sendError } from './http-response.mjs';
+import { createMediaLibrary } from './library.mjs';
 import { createRequestHandler } from './routes.mjs';
 
 /**
@@ -10,7 +11,8 @@ import { createRequestHandler } from './routes.mjs';
  *   fetchImpl?: typeof fetch,
  *   adapterTimeoutMs?: number,
  *   wakeDelayMs?: number,
- *   maxStreamSeconds?: number
+ *   maxStreamSeconds?: number,
+ *   createWebSocket?: (url: string) => WebSocket
  * }} [options]
  * @returns {import('node:http').Server}
  */
@@ -18,16 +20,19 @@ export function createGatewayServer(options = {}) {
   const env = options.env ?? process.env;
   const doorbellConfig = readDoorbellConfig(env);
   const doorbell = createDoorbellController({
-    mode: doorbellConfig.mode,
+    ...doorbellConfig,
     maxStreamSeconds: options.maxStreamSeconds ?? doorbellConfig.maxStreamSeconds,
     wakeDelayMs: options.wakeDelayMs,
+    createWebSocket: options.createWebSocket,
   });
+  const library = createMediaLibrary({ mediaRoot: env.NEXUS_MEDIA_ROOT });
 
   const handleRequest = createRequestHandler({
     env,
     fetchImpl: options.fetchImpl,
     adapterTimeoutMs: options.adapterTimeoutMs,
     doorbell,
+    library,
   });
 
   const server = http.createServer((req, res) => {

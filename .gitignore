@@ -3,6 +3,7 @@ dist/
 /apps/dashboard/dist/
 .env
 .env.*
+!.env.example
 *.log
 *.ipk
 /.webos-user-data/
