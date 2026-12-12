@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createSpatialFocusController } from '../src/composables/useSpatialNavigation.ts';
 import { createGatewayDashboardRepository } from '../src/data/dashboard.ts';
 import { createGatewayLibraryRepository } from '../src/data/library.ts';
+import { isWebOsRuntime, launchWebOsApp, WEBOS_APP_IDS } from '../src/services/webos.ts';
 import { useDashboardStore } from '../src/stores/dashboard.ts';
 import { useDoorbellStore } from '../src/stores/doorbell.ts';
 import { useGatewayAuthStore } from '../src/stores/gatewayAuth.ts';
@@ -391,5 +392,60 @@ describe('useGatewayAuthStore pairing, headers, and URL token injection', () => 
     auth.unpair();
     assert.equal(auth.isPaired, false);
     assert.deepEqual(auth.authHeaders(), {});
+  });
+});
+
+describe('live Home feed mapping and webOS TV 24 native launcher', () => {
+  it('maps live recentActivity and featuredMedia from gateway /api/v1/status', async () => {
+    setActivePinia(createPinia());
+    const store = useDashboardStore();
+    const liveFeedFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          mode: 'live',
+          services: [{ id: 'devswarm', name: 'DevSwarm', state: 'available' }],
+          recentActivity: [
+            { id: 'devswarm-7', label: 'DevSwarm Run #7 · running (nexus-dev)', source: 'devswarm' },
+          ],
+          featuredMedia: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    await store.load(createGatewayDashboardRepository({ fetchImpl: liveFeedFetch, timeoutMs: 200 }));
+
+    assert.equal(store.dataSource, 'live');
+    assert.equal(store.snapshot?.featuredMedia, undefined);
+    assert.deepEqual(store.snapshot?.activeJobs, [
+      { id: 'devswarm-7', label: 'DevSwarm Run #7 · running (nexus-dev)', source: 'devswarm' },
+    ]);
+  });
+
+  it('launches webOS apps via Luna service and falls back safely in desktop browsers', async () => {
+    assert.equal(isWebOsRuntime({}), false);
+    const fallback = await launchWebOsApp(WEBOS_APP_IDS.youtube, undefined, {});
+    assert.equal(fallback.ok, false);
+    assert.equal(fallback.simulated, true);
+    assert.match(fallback.message, /youtube\.leanback\.v4/);
+
+    let requestedUri = '';
+    let requestedId = '';
+    const fakeWebOsWindow = {
+      webOS: {
+        service: {
+          request(uri: string, options: { parameters?: Record<string, unknown>; onSuccess?: (r: unknown) => void }) {
+            requestedUri = uri;
+            requestedId = String(options.parameters?.id ?? '');
+            options.onSuccess?.({ returnValue: true });
+          },
+        },
+      },
+    };
+    assert.equal(isWebOsRuntime(fakeWebOsWindow), true);
+    const launched = await launchWebOsApp(WEBOS_APP_IDS.moonlight, undefined, fakeWebOsWindow);
+    assert.equal(launched.ok, true);
+    assert.equal(launched.simulated, false);
+    assert.equal(requestedUri, 'luna://com.webos.applicationManager/launch');
+    assert.equal(requestedId, 'com.limelight.webos');
   });
 });

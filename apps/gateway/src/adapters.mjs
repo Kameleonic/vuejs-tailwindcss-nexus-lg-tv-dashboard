@@ -141,6 +141,13 @@ export async function probeDevSwarm({ rawUrl, token, fetchImpl = globalThis.fetc
       done_today: Number(counts.done_today) || 0,
       projects_active: Number(counts.projects_active) || 0,
     };
+    const rawActivity = Array.isArray(body?.recent_activity) ? body.recent_activity : [];
+    const safeActivity = rawActivity.slice(0, 10).map((item) => ({
+      id: Number(item?.id) || 0,
+      status: typeof item?.status === 'string' ? item.status : 'unknown',
+      specialist: typeof item?.specialist === 'string' ? item.specialist : '',
+      updated_at: typeof item?.updated_at === 'string' ? item.updated_at : '',
+    }));
     return {
       id: 'devswarm',
       name: 'DevSwarm',
@@ -149,6 +156,7 @@ export async function probeDevSwarm({ rawUrl, token, fetchImpl = globalThis.fetc
       summary: {
         emergency_stop: Boolean(body?.emergency_stop),
         counts: safeCounts,
+        recent_activity: safeActivity,
         checked_at: typeof body?.checked_at === 'string' ? body.checked_at : new Date().toISOString(),
       },
     };
@@ -188,14 +196,21 @@ export async function probeSunshine({ rawUrl, fetchImpl = globalThis.fetch, time
 }
 
 /**
- * Builds the aggregated /api/v1/status payload from configured adapters and doorbell state.
- * @param {{ env?: Record<string, string | undefined>, fetchImpl?: typeof fetch, timeoutMs?: number, doorbellStatus?: unknown }} options
+ * Builds the aggregated /api/v1/status payload from configured adapters, doorbell, and media catalog.
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   fetchImpl?: typeof fetch,
+ *   timeoutMs?: number,
+ *   doorbellStatus?: { lastEvent?: { type?: string, reason?: string, at?: string } | null } | null,
+ *   libraryCatalog?: { mode?: string, items?: Array<{ id: string, title: string, extension?: string, streamUrl?: string }> } | null
+ * }} options
  */
 export async function buildStatusPayload({
   env = process.env,
   fetchImpl = globalThis.fetch,
   timeoutMs = ADAPTER_TIMEOUT_MS,
   doorbellStatus = null,
+  libraryCatalog = null,
 }) {
   const [nas, devswarm, sunshine] = await Promise.all([
     probeAltFNas({ rawUrl: env.NEXUS_NAS_URL, fetchImpl, timeoutMs }),
@@ -211,7 +226,8 @@ export async function buildStatusPayload({
   const hasLiveAdapter = Boolean(
     parsePrivateUpstreamUrl(env.NEXUS_NAS_URL) ||
       parsePrivateUpstreamUrl(env.NEXUS_DEVSWARM_URL) ||
-      parsePrivateUpstreamUrl(env.NEXUS_SUNSHINE_URL),
+      parsePrivateUpstreamUrl(env.NEXUS_SUNSHINE_URL) ||
+      libraryCatalog?.mode === 'live',
   );
 
   const services = [
@@ -221,10 +237,52 @@ export async function buildStatusPayload({
     { id: 'home-assistant', name: 'Home Assistant', state: 'unknown', detail: 'Not configured' },
   ];
 
+  const recentActivity = [];
+  for (const run of devswarm.summary?.recent_activity ?? []) {
+    const spec = run.specialist ? ` (${run.specialist})` : '';
+    recentActivity.push({
+      id: `devswarm-${run.id}`,
+      label: `DevSwarm Run #${run.id} · ${run.status}${spec}`,
+      source: 'devswarm',
+      timestamp: run.updated_at || undefined,
+    });
+  }
+  if (doorbellStatus?.lastEvent?.type) {
+    const labelType = String(doorbellStatus.lastEvent.type).replace(/_/g, ' ');
+    recentActivity.push({
+      id: `doorbell-${doorbellStatus.lastEvent.at ?? 'latest'}`,
+      label: `Front Door · ${labelType}`,
+      source: 'doorbell',
+      timestamp: doorbellStatus.lastEvent.at || undefined,
+    });
+  }
+  const liveMediaItems = libraryCatalog?.mode === 'live' && Array.isArray(libraryCatalog.items)
+    ? libraryCatalog.items
+    : [];
+  for (const item of liveMediaItems.slice(0, 3)) {
+    recentActivity.push({
+      id: `media-${item.id}`,
+      label: `Media · ${item.title}`,
+      source: 'library',
+    });
+  }
+
+  const firstMedia = liveMediaItems[0];
+  const featuredMedia = firstMedia
+    ? {
+        id: firstMedia.id,
+        title: firstMedia.title,
+        subtitle: `Local ${String(firstMedia.extension ?? 'video').toUpperCase()} · Ready to play`,
+        streamUrl: firstMedia.streamUrl,
+      }
+    : null;
+
   return {
     mode: hasLiveAdapter ? 'live' : 'mock',
     updatedAt: new Date().toISOString(),
     services,
+    recentActivity,
+    featuredMedia,
     integrations: {
       nas,
       devswarm,

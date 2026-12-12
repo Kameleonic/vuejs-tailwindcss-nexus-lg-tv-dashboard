@@ -619,3 +619,48 @@ describe('fail-closed LAN auth, 6-digit PIN pairing, and revocable TV tokens', (
     }
   });
 });
+
+describe('live Home feed aggregation in /api/v1/status', () => {
+  it('aggregates DevSwarm runs, doorbell events, and local media into recentActivity and featuredMedia', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-home-feed-'));
+    fs.writeFileSync(path.join(tmpDir, 'Ocean_4K.mp4'), Buffer.from('mp4-bytes'));
+    const feedServer = createGatewayServer({
+      env: {
+        NEXUS_DEVSWARM_URL: 'http://127.0.0.1:8000',
+        NEXUS_DEVSWARM_TOKEN: 'tok',
+        NEXUS_MEDIA_ROOT: tmpDir,
+        NEXUS_DOORBELL_MODE: 'mock',
+      },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            emergency_stop: false,
+            counts: { running: 1, queued: 0, blocked: 0, needs_review: 1, done_today: 2, projects_active: 1 },
+            recent_activity: [
+              { id: 42, status: 'needs_review', specialist: 'laravel-dev', updated_at: '2026-12-12T17:00:00Z' },
+            ],
+            checked_at: '2026-12-12T17:05:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+    await listenOnLoopback(feedServer, 0);
+    const addr = feedServer.address();
+    const url = `http://${addr.address}:${addr.port}`;
+
+    try {
+      await fetch(`${url}/api/v1/doorbell/mock/ring`, { method: 'POST' });
+      const body = await (await fetch(`${url}/api/v1/status`)).json();
+
+      assert.equal(body.mode, 'live');
+      assert.ok(body.recentActivity.some((a) => a.label.includes('DevSwarm Run #42 · needs_review (laravel-dev)')));
+      assert.ok(body.recentActivity.some((a) => a.label.includes('Front Door · ring')));
+      assert.ok(body.recentActivity.some((a) => a.label.includes('Media · Ocean 4K')));
+      assert.equal(body.featuredMedia?.title, 'Ocean 4K');
+      assert.match(body.featuredMedia?.streamUrl ?? '', /^\/api\/v1\/library\/items\/[0-9a-f]{16}\/stream$/);
+    } finally {
+      await new Promise((resolve) => feedServer.close(resolve));
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

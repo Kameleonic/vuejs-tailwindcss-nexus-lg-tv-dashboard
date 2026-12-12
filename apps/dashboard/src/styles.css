@@ -492,6 +492,42 @@ progress::-moz-progress-bar { background: var(--teal); }
 .pair-unpair { min-height: 52px; padding: 0 20px; }
 .pair-feedback { margin-top: 18px; color: var(--teal); font-size: clamp(15px, 1.1vw, 20px); font-weight: 600; }
 
+.activity-empty {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: clamp(15px, 1.15vw, 20px);
+}
+
+.launcher-section { margin-top: clamp(22px, 2.2vw, 38px); }
+.launcher-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.launcher-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 120px;
+  padding: 20px 22px;
+  border: 1px solid #2c3e43;
+  border-radius: 16px;
+  background: #0e1a20;
+  color: #eaf0ef;
+  text-align: left;
+}
+.launcher-label { font-size: clamp(20px, 1.5vw, 28px); font-weight: 600; }
+.launcher-desc { color: #ccdada; font-size: clamp(14px, 1vw, 18px); }
+.launcher-id { margin-top: auto; color: var(--muted); font-size: clamp(12px, 0.85vw, 15px); }
+.launch-feedback {
+  margin-top: 14px;
+  color: var(--teal);
+  font-size: clamp(15px, 1.1vw, 20px);
+  font-weight: 600;
+}
+
 [data-spatial-focus] { transition: background-color 150ms ease, color 150ms ease; }
 [data-spatial-focus]:hover { background: #325256; color: #f1f7f7; }
 :focus-visible { outline: 3px solid var(--teal); outline-offset: 4px; }

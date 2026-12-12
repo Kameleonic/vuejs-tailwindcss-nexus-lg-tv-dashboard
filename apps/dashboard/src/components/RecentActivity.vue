@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import type { DashboardSnapshot } from '../data/dashboard'
 
-defineProps<{ jobs: DashboardSnapshot['activeJobs'] }>()
+defineProps<{
+  jobs: DashboardSnapshot['activeJobs']
+  dataMode?: 'live' | 'sample'
+}>()
 </script>
 
 <template>
   <section aria-labelledby="activity" class="support-section">
     <h2 id="activity" tabindex="-1">Recent activity</h2>
-    <ul class="activity-list">
+    <ul v-if="jobs.length > 0" class="activity-list">
       <li v-for="job in jobs" :key="job.id" class="activity-item">
         <span>{{ job.label }}</span>
         <template v-if="job.progress !== undefined">
@@ -16,5 +19,8 @@ defineProps<{ jobs: DashboardSnapshot['activeJobs'] }>()
         </template>
       </li>
     </ul>
+    <p v-else class="activity-empty">
+      {{ dataMode === 'live' ? 'No recent live events yet.' : 'No recent activity.' }}
+    </p>
   </section>
 </template>

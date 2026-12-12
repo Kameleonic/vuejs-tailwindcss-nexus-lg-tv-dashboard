@@ -232,6 +232,7 @@ export function createRequestHandler(context) {
         fetchImpl,
         timeoutMs: adapterTimeoutMs,
         doorbellStatus: doorbell.getStatus(),
+        libraryCatalog: library.listItems(),
       });
       sendJson(res, 200, payload, cors.headers);
       return;

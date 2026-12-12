@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { HandoffScreen } from '../data/pcHandoff'
+import { launchWebOsApp, WEBOS_APP_IDS } from '../services/webos'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
 
 interface HandoffStatusResponse {
@@ -14,6 +15,13 @@ const props = defineProps<{ screen: HandoffScreen }>()
 const heading = ref<HTMLElement>()
 const hostState = ref<'available' | 'offline' | 'unknown'>('unknown')
 const hostDetail = ref('Unconfigured')
+const launchStatus = ref('')
+
+async function triggerLaunch(appId: string, label: string) {
+  launchStatus.value = `Launching ${label}…`
+  const result = await launchWebOsApp(appId)
+  launchStatus.value = result.ok ? `Opened ${label}.` : result.message
+}
 
 const badgeText = computed(() => {
   if (hostState.value === 'available') return 'SUNSHINE HOST · ONLINE'
@@ -78,6 +86,33 @@ watch(() => props.screen.id, focusHeading, { flush: 'post' })
         <p id="handoff-state" class="section-label">Status</p>
         <p class="handoff-state-text" :data-state="hostState">{{ statusLine }}</p>
         <p class="handoff-summary">{{ props.screen.summary }}</p>
+        <div class="detail-actions">
+          <button
+            type="button"
+            class="feature-button"
+            data-spatial-focus
+            @click="triggerLaunch(WEBOS_APP_IDS.moonlight, 'Moonlight')"
+          >
+            Launch Moonlight
+          </button>
+          <button
+            type="button"
+            class="refresh-button detail-secondary-btn"
+            data-spatial-focus
+            @click="triggerLaunch(WEBOS_APP_IDS.hdmi1, 'HDMI 1')"
+          >
+            Switch to HDMI 1
+          </button>
+          <button
+            type="button"
+            class="refresh-button detail-secondary-btn"
+            data-spatial-focus
+            @click="triggerLaunch(WEBOS_APP_IDS.hdmi2, 'HDMI 2')"
+          >
+            Switch to HDMI 2
+          </button>
+        </div>
+        <p v-if="launchStatus" class="launch-feedback" role="status">{{ launchStatus }}</p>
       </section>
 
       <div class="handoff-columns">

@@ -50,10 +50,10 @@ onMounted(async () => {
       </div>
     </header>
     <template v-if="dashboard.snapshot">
-      <FeaturedMedia :media="dashboard.snapshot.featuredMedia" />
+      <FeaturedMedia :media="dashboard.snapshot.featuredMedia" :data-mode="dashboard.dataSource" />
       <div class="support-grid">
         <ServiceStatus :services="dashboard.snapshot.services" />
-        <RecentActivity :jobs="dashboard.snapshot.activeJobs" />
+        <RecentActivity :jobs="dashboard.snapshot.activeJobs" :data-mode="dashboard.dataSource" />
       </div>
       <section class="doorbell-summary-card" aria-labelledby="front-door-card-title">
         <div>

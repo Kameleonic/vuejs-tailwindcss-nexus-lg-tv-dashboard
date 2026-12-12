@@ -1,65 +1,78 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { sampleChannels, tvNotice, type SampleChannel } from '../data/channels'
+import { onMounted, ref } from 'vue'
+import {
+  isWebOsRuntime,
+  launchWebOsApp,
+  WEBOS_APPS,
+  WEBOS_INPUTS,
+  type WebOsLaunchTarget,
+} from '../services/webos'
 
 const root = ref<HTMLElement>()
-const selectedId = ref(sampleChannels[0].id)
+const nativeWebOs = isWebOsRuntime()
+const launchMessage = ref('')
+const busyId = ref<string | null>(null)
 
-const selected = computed<SampleChannel>(
-  () => sampleChannels.find((channel) => channel.id === selectedId.value) ?? sampleChannels[0],
-)
-
-// Enter (or click) selects a channel and updates the sample guide beside it.
-function select(channel: SampleChannel) {
-  selectedId.value = channel.id
+async function launch(target: WebOsLaunchTarget) {
+  busyId.value = target.id
+  launchMessage.value = `Launching ${target.label}…`
+  const result = await launchWebOsApp(target.id)
+  launchMessage.value = result.ok ? `Opened ${target.label}.` : result.message
+  busyId.value = null
 }
 
-// Focus the selected channel on entry so directional keys start inside the list.
-onMounted(() => root.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus())
+onMounted(() => {
+  root.value?.querySelector<HTMLElement>('[data-spatial-focus]')?.focus()
+})
 </script>
 
 <template>
   <main ref="root" class="dashboard" aria-labelledby="tv-title">
     <header class="dashboard-header">
-      <h1 id="tv-title" tabindex="-1">Live TV</h1>
-      <span class="simulator-label">SAMPLE DATA · PLAYBACK UNAVAILABLE</span>
+      <h1 id="tv-title" tabindex="-1">Apps &amp; Inputs</h1>
+      <span class="simulator-label" :data-mode="nativeWebOs ? 'live' : 'sample'">
+        {{ nativeWebOs ? 'WEBOS TV 24 · NATIVE' : 'BROWSER PREVIEW' }}
+      </span>
     </header>
 
-    <div class="tv-grid">
-      <section aria-labelledby="channel-list-title">
-        <h2 id="channel-list-title" class="list-heading">Sample channels</h2>
-        <ul class="channel-list">
-          <li v-for="channel in sampleChannels" :key="channel.id">
-            <button
-              type="button"
-              class="channel-button"
-              data-spatial-focus
-              :aria-pressed="channel.id === selected.id ? 'true' : 'false'"
-              @click="select(channel)"
-            >
-              <span class="channel-number">{{ channel.number }}</span>
-              <span>{{ channel.name }}</span>
-            </button>
-          </li>
-        </ul>
-      </section>
+    <p v-if="launchMessage" class="launch-feedback" role="status">{{ launchMessage }}</p>
 
-      <section class="guide" aria-labelledby="guide-title">
-        <p class="section-label">Sample programme guide</p>
-        <h2 id="guide-title" class="detail-title">{{ selected.name }}</h2>
-        <ol class="guide-list">
-          <li v-for="programme in selected.programmes" :key="programme.start + programme.title" class="guide-item">
-            <time class="guide-time">{{ programme.start }}</time>
-            <div>
-              <p class="guide-title">{{ programme.title }}</p>
-              <p class="guide-description">{{ programme.description }}</p>
-            </div>
-          </li>
-        </ol>
-        <p class="guide-note">Playback is unavailable in this build. No stream is opened.</p>
-      </section>
-    </div>
+    <section class="launcher-section" aria-labelledby="apps-heading">
+      <h2 id="apps-heading" class="list-heading">TV Apps</h2>
+      <div class="launcher-grid">
+        <button
+          v-for="app in WEBOS_APPS"
+          :key="app.id"
+          type="button"
+          class="launcher-card"
+          data-spatial-focus
+          :disabled="busyId === app.id"
+          @click="launch(app)"
+        >
+          <span class="launcher-label">{{ app.label }}</span>
+          <span class="launcher-desc">{{ app.description }}</span>
+          <span class="launcher-id">{{ app.id }}</span>
+        </button>
+      </div>
+    </section>
 
-    <p class="snapshot-time">{{ tvNotice }}</p>
+    <section class="launcher-section" aria-labelledby="inputs-heading">
+      <h2 id="inputs-heading" class="list-heading">HDMI Inputs</h2>
+      <div class="launcher-grid">
+        <button
+          v-for="input in WEBOS_INPUTS"
+          :key="input.id"
+          type="button"
+          class="launcher-card"
+          data-spatial-focus
+          :disabled="busyId === input.id"
+          @click="launch(input)"
+        >
+          <span class="launcher-label">{{ input.label }}</span>
+          <span class="launcher-desc">{{ input.description }}</span>
+          <span class="launcher-id">{{ input.id }}</span>
+        </button>
+      </div>
+    </section>
   </main>
 </template>

@@ -4,9 +4,9 @@ export interface DashboardSnapshot {
   updatedAt: string
   dataMode: 'sample' | 'live'
   services: Array<{ id: string; label: string; state: ServiceState }>
-  activeJobs: Array<{ id: string; label: string; progress?: number }>
+  activeJobs: Array<{ id: string; label: string; progress?: number; source?: string }>
   storage?: { usedBytes: number; totalBytes: number }
-  featuredMedia?: { title: string; subtitle: string; artworkUrl?: string }
+  featuredMedia?: { id?: string; title: string; subtitle: string; artworkUrl?: string; streamUrl?: string }
 }
 
 export interface DashboardRepository {
@@ -20,9 +20,24 @@ interface GatewayStatusService {
   state?: string
 }
 
+interface GatewayActivityItem {
+  id?: string
+  label?: string
+  source?: string
+}
+
+interface GatewayFeaturedMedia {
+  id?: string
+  title?: string
+  subtitle?: string
+  streamUrl?: string
+}
+
 interface GatewayStatusPayload {
   mode?: string
   services?: GatewayStatusService[]
+  recentActivity?: GatewayActivityItem[]
+  featuredMedia?: GatewayFeaturedMedia | null
 }
 
 export interface GatewayRepositoryOptions {
@@ -104,11 +119,31 @@ export function createGatewayDashboardRepository(
           services.unshift({ id: 'gateway', label: 'Local gateway', state: 'available' })
         }
 
+        const activeJobs = Array.isArray(payload.recentActivity)
+          ? payload.recentActivity.map((item, idx) => ({
+              id: String(item.id ?? `activity-${idx}`),
+              label: String(item.label ?? 'Activity'),
+              source: typeof item.source === 'string' ? item.source : undefined,
+            }))
+          : []
+
+        const featuredMedia =
+          payload.featuredMedia && typeof payload.featuredMedia.title === 'string'
+            ? {
+                id: payload.featuredMedia.id,
+                title: payload.featuredMedia.title,
+                subtitle: String(payload.featuredMedia.subtitle ?? 'Local media ready to play'),
+                streamUrl: payload.featuredMedia.streamUrl,
+              }
+            : undefined
+
         return {
           ...base,
           updatedAt: new Date().toISOString(),
           dataMode: 'live',
           services,
+          activeJobs,
+          featuredMedia,
         }
       } catch {
         return base
