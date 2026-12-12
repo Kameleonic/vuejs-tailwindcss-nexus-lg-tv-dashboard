@@ -7,7 +7,9 @@ import RecentActivity from '../components/RecentActivity.vue'
 import ServiceStatus from '../components/ServiceStatus.vue'
 import { useDashboardStore } from '../stores/dashboard'
 import { useDoorbellStore } from '../stores/doorbell'
+import { useGatewayAuthStore } from '../stores/gatewayAuth'
 
+const auth = useGatewayAuthStore()
 const dashboard = useDashboardStore()
 const doorbell = useDoorbellStore()
 const route = useRoute()
@@ -49,6 +51,15 @@ onMounted(async () => {
         </button>
       </div>
     </header>
+    <div v-if="auth.authState === 'revoked'" class="connection-hint connection-hint-revoked" role="alert">
+      <span>Pairing revoked on workstation — Re-pair TV</span>
+      <button type="button" class="refresh-button" data-spatial-focus @click="router.push('/pair')">
+        Re-pair TV
+      </button>
+    </div>
+    <p v-else-if="auth.authState === 'offline'" class="connection-hint" role="status">
+      Gateway sleeping or unreachable — will reconnect automatically
+    </p>
     <template v-if="dashboard.snapshot">
       <FeaturedMedia :media="dashboard.snapshot.featuredMedia" :data-mode="dashboard.dataSource" />
       <div class="support-grid">

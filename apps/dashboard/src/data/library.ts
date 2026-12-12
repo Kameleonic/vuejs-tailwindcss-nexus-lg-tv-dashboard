@@ -25,6 +25,8 @@ export interface GatewayLibraryOptions {
   timeoutMs?: number
   headers?: Record<string, string>
   resolveStreamUrl?: (url: string) => string
+  onHttpStatus?: (status: number) => void
+  onNetworkError?: () => void
   fetchImpl?: typeof fetch
   fallback?: LibraryRepository
 }
@@ -124,6 +126,7 @@ export function createGatewayLibraryRepository(options: GatewayLibraryOptions = 
         headers: { Accept: 'application/json', ...(options.headers ?? {}) },
         signal: controller.signal,
       })
+      options.onHttpStatus?.(response.status)
       if (!response.ok) return sampleFallback()
       const payload = (await response.json()) as GatewayLibraryResponse
       if (payload?.mode !== 'live' || !Array.isArray(payload.items) || payload.items.length === 0) {
@@ -141,6 +144,7 @@ export function createGatewayLibraryRepository(options: GatewayLibraryOptions = 
       }))
       return { dataMode: 'live', items }
     } catch {
+      options.onNetworkError?.()
       return sampleFallback()
     } finally {
       clearTimeout(timer)

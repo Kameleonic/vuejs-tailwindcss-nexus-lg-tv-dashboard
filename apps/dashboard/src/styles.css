@@ -528,6 +528,26 @@ progress::-moz-progress-bar { background: var(--teal); }
   font-weight: 600;
 }
 
+.connection-hint {
+  margin-bottom: 18px;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  border: 1px solid #34575a;
+  border-radius: 12px;
+  background: #112025;
+  color: #ccdada;
+  font-size: clamp(14px, 1.05vw, 18px);
+}
+.connection-hint-revoked {
+  border-color: #b4534b;
+  background: #291416;
+  color: #ffd7d4;
+}
+
 [data-spatial-focus] { transition: background-color 150ms ease, color 150ms ease; }
 [data-spatial-focus]:hover { background: #325256; color: #f1f7f7; }
 :focus-visible { outline: 3px solid var(--teal); outline-offset: 4px; }

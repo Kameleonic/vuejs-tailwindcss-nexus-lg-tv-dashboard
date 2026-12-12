@@ -22,6 +22,8 @@ export const useDashboardStore = defineStore('dashboard', () => {
           return createGatewayDashboardRepository({
             endpoint: auth.apiUrl('/api/v1/status'),
             headers: auth.authHeaders(),
+            onHttpStatus: (status) => auth.reportHttpStatus(status),
+            onNetworkError: () => auth.reportNetworkError(),
           })
         })()
       snapshot.value = await repo.getSnapshot()

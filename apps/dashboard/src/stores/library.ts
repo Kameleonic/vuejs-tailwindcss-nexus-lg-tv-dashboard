@@ -23,6 +23,8 @@ export const useLibraryStore = defineStore('library', () => {
             endpoint: auth.apiUrl('/api/v1/library'),
             headers: auth.authHeaders(),
             resolveStreamUrl: (url) => auth.withAuthToken(url),
+            onHttpStatus: (status) => auth.reportHttpStatus(status),
+            onNetworkError: () => auth.reportNetworkError(),
           })
         })()
       if (repo.getCatalog) {

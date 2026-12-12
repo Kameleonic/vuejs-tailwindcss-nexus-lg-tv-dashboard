@@ -44,10 +44,23 @@ onMounted(() => {
   <main class="dashboard" aria-labelledby="pair-title">
     <header class="dashboard-header">
       <h1 id="pair-title" ref="heading" tabindex="-1">Pair TV</h1>
-      <span class="simulator-label" :data-mode="auth.isPaired ? 'live' : 'sample'">
-        {{ auth.isPaired ? `PAIRED · ${auth.deviceName}` : 'UNPAIRED · LOOPBACK DEFAULT' }}
+      <span class="simulator-label" :data-mode="auth.isPaired && auth.authState !== 'revoked' ? 'live' : 'sample'">
+        {{
+          auth.authState === 'revoked'
+            ? 'PAIRING REVOKED · RE-PAIR REQUIRED'
+            : auth.isPaired
+              ? `PAIRED · ${auth.deviceName}`
+              : 'UNPAIRED · LOOPBACK DEFAULT'
+        }}
       </span>
     </header>
+
+    <p v-if="auth.authState === 'revoked'" class="connection-hint connection-hint-revoked" role="alert">
+      Pairing revoked on workstation — Re-pair TV using a fresh 6-digit PIN below.
+    </p>
+    <p v-else-if="auth.authState === 'offline'" class="connection-hint" role="status">
+      Gateway sleeping or unreachable — will reconnect automatically when available.
+    </p>
 
     <section class="pair-card" aria-labelledby="pair-form-title">
       <p class="section-label">LAN Gateway Pairing</p>

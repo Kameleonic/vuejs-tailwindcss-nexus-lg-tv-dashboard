@@ -52,6 +52,7 @@ async function fetchJsonWithTimeout<T>(
   fetchImpl: typeof fetch,
   headers: Record<string, string> = {},
   timeoutMs = REQUEST_TIMEOUT_MS,
+  hooks?: { onHttpStatus?: (status: number) => void; onNetworkError?: () => void },
 ): Promise<T | null> {
   if (typeof fetchImpl !== 'function') return null
   const controller = new AbortController()
@@ -62,9 +63,11 @@ async function fetchJsonWithTimeout<T>(
       headers: { Accept: 'application/json', ...headers },
       signal: controller.signal,
     })
+    hooks?.onHttpStatus?.(res.status)
     if (!res.ok) return null
     return (await res.json()) as T
   } catch {
+    hooks?.onNetworkError?.()
     return null
   } finally {
     clearTimeout(timer)
@@ -150,6 +153,11 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       'GET',
       fetchImpl,
       auth.authHeaders(),
+      REQUEST_TIMEOUT_MS,
+      {
+        onHttpStatus: (code) => auth.reportHttpStatus(code),
+        onNetworkError: () => auth.reportNetworkError(),
+      },
     )
     if (!data) {
       gatewayReachable.value = false
@@ -241,6 +249,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       source.onopen = () => {
         sseConnected.value = true
         gatewayReachable.value = true
+        auth.reportHttpStatus(200)
       }
       source.onerror = () => {
         sseConnected.value = false

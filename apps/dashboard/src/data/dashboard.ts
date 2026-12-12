@@ -44,6 +44,8 @@ export interface GatewayRepositoryOptions {
   endpoint?: string
   timeoutMs?: number
   headers?: Record<string, string>
+  onHttpStatus?: (status: number) => void
+  onNetworkError?: () => void
   fetchImpl?: typeof fetch
   fallback?: DashboardRepository
 }
@@ -102,6 +104,7 @@ export function createGatewayDashboardRepository(
           headers: { Accept: 'application/json', ...(options.headers ?? {}) },
           signal: controller.signal,
         })
+        options.onHttpStatus?.(response.status)
         if (!response.ok) {
           return base
         }
@@ -146,6 +149,7 @@ export function createGatewayDashboardRepository(
           featuredMedia,
         }
       } catch {
+        options.onNetworkError?.()
         return base
       } finally {
         clearTimeout(timer)

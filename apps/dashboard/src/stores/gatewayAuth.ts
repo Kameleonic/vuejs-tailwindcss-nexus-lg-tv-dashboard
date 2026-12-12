@@ -54,12 +54,15 @@ function writeStoredAuth(state: StoredGatewayAuth) {
   }
 }
 
+export type GatewayAuthState = 'ready' | 'offline' | 'revoked'
+
 export const useGatewayAuthStore = defineStore('gatewayAuth', () => {
   const initial = readStoredAuth()
   const gatewayBaseUrl = ref(initial.gatewayBaseUrl)
   const deviceToken = ref(initial.deviceToken)
   const deviceName = ref(initial.deviceName)
   const deviceId = ref(initial.deviceId)
+  const authState = ref<GatewayAuthState>('ready')
   const pairing = ref(false)
   const lastError = ref('')
 
@@ -87,6 +90,27 @@ export const useGatewayAuthStore = defineStore('gatewayAuth', () => {
 
   function authHeaders(): Record<string, string> {
     return buildAuthHeaders(deviceToken.value)
+  }
+
+  function reportHttpStatus(statusCode: number) {
+    if (statusCode >= 200 && statusCode < 300) {
+      authState.value = 'ready'
+      return
+    }
+    if (statusCode === 401 && isPaired.value) {
+      // Never wipe gatewayBaseUrl; keep it so the user can re-pair in one step.
+      authState.value = 'revoked'
+      return
+    }
+    if (statusCode === 0 || statusCode >= 500) {
+      // Transient PC sleep / reboot / gateway offline: preserve deviceToken & gatewayBaseUrl.
+      authState.value = 'offline'
+    }
+  }
+
+  function reportNetworkError() {
+    // Transient offline/timeout: never clear stored pairing credentials.
+    authState.value = 'offline'
   }
 
   function withAuthToken(url: string): string {
@@ -129,11 +153,13 @@ export const useGatewayAuthStore = defineStore('gatewayAuth', () => {
       deviceToken.value = payload.token
       deviceId.value = payload.deviceId ?? ''
       deviceName.value = payload.deviceName ?? 'LG webOS TV 24'
+      authState.value = 'ready'
       persist()
       return { ok: true }
     } catch {
       const message = 'Could not reach gateway to claim pairing PIN.'
       lastError.value = message
+      authState.value = 'offline'
       return { ok: false, error: message }
     } finally {
       clearTimeout(timer)
@@ -145,6 +171,7 @@ export const useGatewayAuthStore = defineStore('gatewayAuth', () => {
     deviceToken.value = ''
     deviceId.value = ''
     deviceName.value = ''
+    authState.value = 'ready'
     lastError.value = ''
     persist()
   }
@@ -154,6 +181,7 @@ export const useGatewayAuthStore = defineStore('gatewayAuth', () => {
     deviceToken,
     deviceName,
     deviceId,
+    authState,
     pairing,
     lastError,
     isPaired,
@@ -161,6 +189,8 @@ export const useGatewayAuthStore = defineStore('gatewayAuth', () => {
     apiUrl,
     authHeaders,
     withAuthToken,
+    reportHttpStatus,
+    reportNetworkError,
     pairWithPin,
     unpair,
   }

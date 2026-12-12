@@ -449,3 +449,98 @@ describe('live Home feed mapping and webOS TV 24 native launcher', () => {
     assert.equal(requestedId, 'com.limelight.webos');
   });
 });
+
+describe('power-cycle pairing persistence and auto-reconnect state transitions', () => {
+  it('preserves deviceToken & gatewayBaseUrl on network error / 503, flags revoked on 401, and recovers on 200', async () => {
+    setActivePinia(createPinia());
+    const auth = useGatewayAuthStore();
+    const dashboard = useDashboardStore();
+
+    // Pair first so deviceToken and gatewayBaseUrl are stored.
+    const pairResult = await auth.pairWithPin(
+      { gatewayUrl: 'http://192.168.99.10:8787', pin: '654321', deviceName: 'LG webOS TV 24' },
+      async () =>
+        new Response(
+          JSON.stringify({
+            deviceId: 'tv-wake01',
+            token: 'persisted-token-xyz',
+            deviceName: 'LG webOS TV 24',
+            pairedAt: '2026-12-12T17:28:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    assert.equal(pairResult.ok, true);
+    assert.equal(auth.authState, 'ready');
+
+    // 1. Transient network error (PC sleeping) -> authState='offline', credentials preserved.
+    await dashboard.load(
+      createGatewayDashboardRepository({
+        endpoint: auth.apiUrl('/api/v1/status'),
+        headers: auth.authHeaders(),
+        onHttpStatus: (s) => auth.reportHttpStatus(s),
+        onNetworkError: () => auth.reportNetworkError(),
+        fetchImpl: async () => {
+          throw new TypeError('network unreachable');
+        },
+        timeoutMs: 200,
+      }),
+    );
+    assert.equal(auth.authState, 'offline');
+    assert.equal(auth.deviceToken, 'persisted-token-xyz');
+    assert.equal(auth.gatewayBaseUrl, 'http://192.168.99.10:8787');
+    assert.equal(dashboard.dataSource, 'sample');
+
+    // 2. Transient 503 -> still authState='offline', credentials still preserved.
+    await dashboard.load(
+      createGatewayDashboardRepository({
+        endpoint: auth.apiUrl('/api/v1/status'),
+        headers: auth.authHeaders(),
+        onHttpStatus: (s) => auth.reportHttpStatus(s),
+        onNetworkError: () => auth.reportNetworkError(),
+        fetchImpl: async () => new Response('starting', { status: 503 }),
+        timeoutMs: 200,
+      }),
+    );
+    assert.equal(auth.authState, 'offline');
+    assert.equal(auth.deviceToken, 'persisted-token-xyz');
+    assert.equal(auth.gatewayBaseUrl, 'http://192.168.99.10:8787');
+
+    // 3. Verified 401 -> authState='revoked', gatewayBaseUrl preserved for 1-step re-pair.
+    await dashboard.load(
+      createGatewayDashboardRepository({
+        endpoint: auth.apiUrl('/api/v1/status'),
+        headers: auth.authHeaders(),
+        onHttpStatus: (s) => auth.reportHttpStatus(s),
+        onNetworkError: () => auth.reportNetworkError(),
+        fetchImpl: async () => new Response('{"error":"unauthorized"}', { status: 401 }),
+        timeoutMs: 200,
+      }),
+    );
+    assert.equal(auth.authState, 'revoked');
+    assert.equal(auth.gatewayBaseUrl, 'http://192.168.99.10:8787');
+
+    // 4. Subsequent 200 -> restores authState='ready' and dataSource='live'.
+    await dashboard.load(
+      createGatewayDashboardRepository({
+        endpoint: auth.apiUrl('/api/v1/status'),
+        headers: auth.authHeaders(),
+        onHttpStatus: (s) => auth.reportHttpStatus(s),
+        onNetworkError: () => auth.reportNetworkError(),
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              mode: 'live',
+              services: [{ id: 'nas', name: 'Network storage', state: 'available' }],
+              recentActivity: [],
+              featuredMedia: null,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        timeoutMs: 200,
+      }),
+    );
+    assert.equal(auth.authState, 'ready');
+    assert.equal(dashboard.dataSource, 'live');
+  });
+});
