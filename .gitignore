@@ -1,0 +1,11 @@
+node_modules/
+dist/
+/apps/dashboard/dist/
+.env
+.env.*
+*.log
+*.ipk
+/.webos-user-data/
+/tools/webos-tv-22-simulator/
+/.playwright-mcp/
+/.codex-attachments/

@@ -1,0 +1,11 @@
+{
+  "id": "org.nexustv.dashboard",
+  "version": "0.1.0",
+  "vendor": "Nexus TV Project",
+  "type": "web",
+  "main": "index.html",
+  "title": "Nexus TV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "requiredACG": []
+}

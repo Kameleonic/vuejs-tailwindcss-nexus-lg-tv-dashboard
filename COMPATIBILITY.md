@@ -1,0 +1,67 @@
+# Compatibility and capability matrix
+
+Status is based on sources available on 2026-12-05. On 2026-12-06 the user reported TV Software Version `23.25.55`; this is unverified and the separate webOS TV Version remains unknown. “Documented” does not mean physically tested on this unit.
+
+| Capability | Stock webOS TV 22 | Developer Mode | Root / HBC | External host or hardware | Current assessment |
+| --- | --- | --- | --- | --- | --- |
+| Vue/TypeScript ten-foot UI | Yes, packaged web app; compile for Chromium 87 | Install/debug IPK | Not required | Simulator on PC | Feasible, simulator and device validation required |
+| Remote key navigation | Standard app input plus supported webOS APIs | Test on real device | Not required | Simulator includes remote control | Feasible; test Magic Remote and key behavior on TV |
+| Dashboard/gateway API | Yes, network calls from app; protect credentials at gateway | Convenient LAN testing | Not required | Gateway must run elsewhere | Feasible subject to auth/CORS/TLS/network validation |
+| IPTV HTTP/HLS playback | Supported formats/protocols only | Device testing | Not required | Gateway can normalize only where authorized | Feasible per-stream; LG documents HLS caveats and unsupported tags |
+| DRM subscription streams | Platform DRM may exist; app/provider license integration required | Testing may require credentials | Does not bypass rights or DRM | Provider authorization required | Conditional; simulator cannot test DRM |
+| M3U/XMLTV parsing, favorites, filters | App and/or gateway | Same | Not required | Gateway can refresh and normalize feeds | Feasible for authorized input |
+| SMB/NFS browsing | Browser cannot directly mount SMB/NFS | Same | Root does not make a secure client mount a baseline | Gateway/indexer can access mounted share; TV consumes API/HTTP media | Feasible through adapter; NAS protocol/credentials to be verified |
+| Media indexing/artwork/history | UI/API support | Same | Not required | Gateway storage/indexer | Feasible; avoid heavyweight transcoding/indexing on NAS |
+| Transmission management | TV is a client only | Same | Not required | Transmission daemon on supported host | Feasible; RPC must stay LAN-only/authenticated |
+| IPTV recording | Not a reliable TV-local capability | Same | Not required | Gateway writes authorized stream to NAS | Conditional on stream, rights, credentials, and tuner/recording rules |
+| DVB-T2 PVR | Native tuner exposure not documented as a general app API | No guarantee | Potentially privileged/experimental | External USB/network tuner + TVHeadend on suitable Linux host | External route preferred; hardware/host compatibility needed |
+| Native LG tuner / protected recordings | No general third-party tuner extraction interface established; built-in Time Machine behavior is model/input/region dependent | Experimental and risky | External tuner is alternative | Not a baseline feature; verify C2 manual/on-device menu |
+| Home Assistant | App through local gateway/API; token should remain server side | Same | Not required | Home Assistant on LAN | Feasible as optional adapter |
+| DevSwarm | App through optional adapter | Same | Not required | DevSwarm service | Feasible only if documented local API/auth exists; Nexus independent |
+| CPU/memory/temp/process diagnostics | Some documented system/device information only | More device information via CLI during session | Broad system visibility may need root | Gateway host/NAS metrics | Capability-dependent; no complete stock TV metrics promise |
+| Telemetry/privacy optimization | Router/DNS-level controls are possible outside TV | No general service-stop ability | Likely privileged and firmware-specific | Router/firewall is safer alternative | Use read-only network baseline first; reversible profiles only |
+| Picture pipeline / α9 controls | LG settings APIs are limited; arbitrary ISP/DNN access not established | No assumption of privileged ISP access | Root does not guarantee hardware control | RTX workstation can process source before TV | Native changes experimental; external processing optional and latency/power unmeasured |
+| PC game streaming | Browser app cannot itself implement Moonlight GameStream raw TCP/UDP transport | Community Moonlight TV native IPK can be installed temporarily; device-specific stability/input/decoder needs testing | HBC may offer persistence only if exact root route is verified and approved | Sunshine on PC + Moonlight client; HDMI client is fallback | Feasible as a PC-hosted stream; start 1080p60 SDR and measure on C2 |
+| PC remote desktop + keyboard/mouse | Full desktop is not embedded in Nexus browser; launch/use native Moonlight session | C2/webOS may pair supported Bluetooth input devices; Moonlight forwarding and pointer behavior need exact-device test | Not required | Sunshine desktop session; pair input directly to PC or HDMI Moonlight client for best desktop controls | Feasible with fallback; TV-side input may intercept system keys or have pointer quirks |
+| PS2 / other emulator games | Do not run emulator on TV | TV remains a stream client | Not required | Run PCSX2/Dolphin/etc. on workstation; active game image on local SSD, NAS as archive/backup | Strong candidate; compatibility/performance is title-specific |
+| Switch emulation | Not a TV workload | TV remains a stream client | Not required | Experimental PC-hosted adapter only after current project/license/security review | No emulator selected; ecosystem/compatibility is volatile; no games, keys, or firmware distributed |
+| App distribution | LG Content Store after Seller Lounge QA/approval | Temporary sideload for development | Homebrew Channel is community route if compatible root exists | — | Store is possible but uncertain; Dev Mode not persistent |
+
+## Platform facts and gates
+
+- LG maps webOS TV 22 to Chromium 87. Build browser assets against this target and feature-detect APIs; generic Chrome compatibility may differ from webOS behavior.
+- LG's current webOS CLI packages apps into IPK and installs/launches them. The modern Simulator is available for TV 22 and later, but does not support DRM and differs from actual hardware media behavior.
+- Developer Mode must be extended manually while active and connected. On expiry/reboot conditions it turns off and removes apps installed through Developer Mode.
+- The current ACG guide says ACG is unsupported on TV 25 and below. Do not apply the newer permission mechanism to TV 22; use only LG-documented app APIs and validate method availability.
+- LG lists HTTP(S)/HLS and platform DRM support, but documents constraints on HLS tags and playback controls. Test each required media profile on the C2.
+- Firmware software version and webOS TV SDK/platform version are different fields. Record both from TV Information before any deployment decision.
+
+## Source references
+
+- [LG web engine and web API](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine)
+- [LG SDK introduction](https://webostv.developer.lge.com/develop/tools/sdk-introduction)
+- [LG Developer Mode app](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
+- [LG Luna Service API overview](https://webostv.developer.lge.com/develop/references/luna-service-introduction)
+- [LG ACG version support](https://webostv.developer.lge.com/develop/guides/acg-guide)
+- [LG streaming and DRM support](https://webostv.developer.lge.com/develop/specifications/streaming-protocol-drm)
+- [LG simulator capabilities and limits](https://webostv.developer.lge.com/develop/tools/simulator-introduction)
+- [LG Seller Lounge ecosystem](https://webostv.developer.lge.com/distribute/app-ecosystem)
+- [RootMyTV project compatibility](https://github.com/RootMyTV/RootMyTV.github.io)
+- [SlopBro project status](https://github.com/throwaway96/slopbro/blob/main/README.md)
+- [Tvheadend requirements and topology](https://docs.tvheadend.org/documentation/installation/requirements)
+- [D-Link DNS-320L product details](https://www.dlink.com/uk/en/support/product/dns-320l-sharecenter-2-bay-cloud-storage-enclosure)
+- [D-Link DNS-320L end-of-life notice](https://supportannouncement.us.dlink.com/security/publication.aspx?name=SAP10482)
+- [LG C2 product page](https://www.lg.com/uk/tvs-soundbars/oled-evo/oled48c26lb)
+- [LG Time Machine support](https://www.lg.com/uk/support/product-support/troubleshoot/help-library/cs-CT00008386-20155536780187/)
+- [NVIDIA RTX Video FAQ](https://nvidia.custhelp.com/app/answers/detail/a_id/5448/kw/full%20hd/related/1)
+- [NVIDIA RTX Video SDK](https://developer.nvidia.com/rtx-video-sdk)
+- [Moonlight FAQ and web-client limitations](https://github.com/moonlight-stream/moonlight-docs/wiki/Frequently-Asked-Questions)
+- [Moonlight TV community client](https://github.com/mariotaku/moonlight-tv)
+- [Sunshine official project](https://sunshine.lizardbyte.dev/)
+- [PCSX2 requirements](https://pcsx2.net/docs/setup/requirements/)
+- [PCSX2 game-image storage guidance](https://pcsx2.net/docs/troubleshooting/performance/)
+- [LG Bluetooth device connection guide](https://www.lg.com/us/support/help-library/how-to-connect-a-bluetooth-device-to-your-lg-tv-CT10000018-20155394274758)
+- [LG supported keyboard and mouse peripherals](https://www.lg.com/us/support/help-library/supported-keyboard-mouse-peripherals-CT10000018-20154860260996)
+- [Moonlight TV keyboard/mouse input history](https://github.com/mariotaku/moonlight-tv/issues/107)
+- [Moonlight PC direct mouse and keyboard support](https://github.com/moonlight-stream/moonlight-qt)
+

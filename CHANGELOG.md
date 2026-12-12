@@ -1,0 +1,51 @@
+# Changelog
+
+## Unreleased — Expansion UI batch
+
+- Typecheck, production build and IPK packaging passed. All five routes rendered in the desktop browser at 1920×1080 and 390×844 without horizontal overflow; TV 22 simulator remote selection updated the sample guide. No physical hardware validation is claimed.
+- Dashboard: added a "Sample capabilities" section with static Live TV, Recordings, Downloads and Connected devices empty/unavailable states; the existing sample label, service status and activity sections are unchanged.
+- Added the `/tv` Live TV screen with five fictional channels and a fictional sample programme guide. Enter or click selects a channel; the screen states that sample data and playback are unavailable. No provider, stream or network request is included.
+- Added `/gaming` and `/desktop` screens (one shared handoff view, configured by route props). They show disconnected/unconfigured status, explain the PC host and client handoff in plain language, and have no connect, launch or session actions.
+- Added labelled Live TV, Gaming and Desktop navigation entries; the rail uses a tighter layout at short heights and a four-column grid at narrow widths.
+- Route views focus a sensible target on entry (the selected channel, or the screen heading); Esc or Left returns to the rail through the existing single app-wide spatial handler.
+- Added reduced-motion-safe, explicit dark control styles for the new components; no external images or dependencies were added.
+- Real provider, PC streaming, device and gateway integrations remain unimplemented. The simulator check does not prove physical TV behavior.
+
+## Unreleased — Sample library slice
+
+- Typecheck and production build passed. TV 22 simulator smoke check confirmed Library navigation, title preview and details with the simulated remote. Corrected the simulator's native light button background. Smaller viewports and physical devices remain unverified.
+- Added `App.vue` as the persistent layout: the navigation rail and the single spatial-navigation keyboard handler now live there, and `DashboardView` no longer registers its own.
+- Added the `/library` hash route and a Library navigation item; Dashboard section links remain on `/`.
+- Added a typed, fictional five-item sample catalogue (`src/data/library.ts`) and a Pinia library store, with no external images or network requests.
+- Added a Library view: arrow keys move focus and preview items, Enter or click opens extra details, and the view states that playback and connections are not available.
+- Added reduced-motion-aware detail transitions and library layout styles.
+
+## Unreleased — Phase 2 gateway first slice (2026-12-06)
+
+- Added `apps/gateway`, a loopback-only (`127.0.0.1`) Node HTTP service with two exact read-only routes, `/health` and `/api/v1/status`, both returning labelled mock data.
+- Added strict `NEXUS_GATEWAY_PORT` parsing (default 8787), JSON-only responses with `Cache-Control: no-store`, a consistent error envelope, `405` with `Allow: GET` for other methods, and a nonzero exit on startup or bind failure.
+- Added the root workspace entry and `npm run gateway:start`. Lockfile workspace entries were added by hand; no dependencies were added.
+- Added the gateway README (startup, API, limitations, and gates before LAN access) and the loopback-only first-slice ADR.
+- Implementation only: the gateway has not been started, no HTTP request has been sent, and no tests have been run. No device or network contact occurred.
+
+## Unreleased — Phase 1 dashboard shell (2026-12-05)
+
+- Added a Vue 3/Vite/TypeScript dashboard workspace with Pinia and hash-based routing.
+- Added a mock-only dashboard featuring media, service status, activity, visible sample labeling, and directional keyboard focus.
+- Pinned the CSS and production JavaScript targets to the documented Chromium 87 baseline using Tailwind 3.4.
+- Added the initial shell contract and Chromium/routing ADR.
+- Added `package-lock.json`; dependencies installed after enabling registry access.
+- Typecheck and production build pass. Desktop browser inspection at 1920×1080 confirmed viewport fit and directional/Enter behavior; no tests or webOS/device validation have been run.
+- Added the exact project-local webOS CLI 3.2.6 dependency, TV app metadata, required PNG icons, and ignored paths for local CLI data and IPK output.
+- `ares-package` produced `org.nexustv.dashboard_0.1.0_all.ipk`; app ID is provisional. The dashboard opened from the built `dist` directory in the TV 22 simulator; dashboard rendering and simulated remote focus/Services navigation were confirmed.
+- Fixed repeatable `ares-launch` by staging the bootstrapper-generated Electron runtime under the ignored workspace simulator tools directory and naming its executable as expected by the CLI.
+- Removed the default missing-favicon console request. npm audit reports 19 findings in the development-tool dependency trees (2 critical, 5 high, 12 moderate); no automatic upgrade was applied.
+
+## Unreleased — Phase 0 baseline (2026-12-05)
+
+- Added initial project guardrails, feasibility matrix, architecture proposal, roadmap, and risk register.
+- Added a proposed PC game streaming and emulator-library module plan; execution remains on the PC, with Moonlight as a separate streaming client and the NAS as archive/backup.
+- Added a PC Desktop mode plan with keyboard/mouse input routes and a TV-client fallback.
+- Recorded workstation inspection: Node/npm present; WSL access denied; webOS CLI not found in PATH.
+- No code implementation, package installation, tests, benchmarks, device operations, or network changes performed.
+

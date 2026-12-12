@@ -1,0 +1,17 @@
+{
+  "name": "nexus-tv",
+  "private": true,
+  "workspaces": [
+    "apps/dashboard",
+    "apps/gateway"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @nexus-tv/dashboard",
+    "build": "npm run build --workspace @nexus-tv/dashboard",
+    "typecheck": "npm run typecheck --workspace @nexus-tv/dashboard",
+    "gateway:start": "npm run start --workspace @nexus-tv/gateway"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "3.2.6"
+  }
+}
