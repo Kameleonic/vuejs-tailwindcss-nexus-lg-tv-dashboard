@@ -1,20 +1,30 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
-  gatewayDashboard,
+  createGatewayDashboardRepository,
   type DashboardRepository,
   type DashboardSnapshot,
 } from '../data/dashboard'
+import { useGatewayAuthStore } from './gatewayAuth'
 
 export const useDashboardStore = defineStore('dashboard', () => {
   const snapshot = ref<DashboardSnapshot>()
   const loadStatus = ref<'loading' | 'ready' | 'error'>('loading')
   const dataSource = computed<'live' | 'sample'>(() => snapshot.value?.dataMode ?? 'sample')
 
-  async function load(repository: DashboardRepository = gatewayDashboard) {
+  async function load(repository?: DashboardRepository) {
     loadStatus.value = 'loading'
     try {
-      snapshot.value = await repository.getSnapshot()
+      const repo =
+        repository ??
+        (() => {
+          const auth = useGatewayAuthStore()
+          return createGatewayDashboardRepository({
+            endpoint: auth.apiUrl('/api/v1/status'),
+            headers: auth.authHeaders(),
+          })
+        })()
+      snapshot.value = await repo.getSnapshot()
       loadStatus.value = 'ready'
     } catch {
       loadStatus.value = 'error'

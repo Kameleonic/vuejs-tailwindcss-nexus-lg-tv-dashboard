@@ -6,6 +6,7 @@ import { createGatewayDashboardRepository } from '../src/data/dashboard.ts';
 import { createGatewayLibraryRepository } from '../src/data/library.ts';
 import { useDashboardStore } from '../src/stores/dashboard.ts';
 import { useDoorbellStore } from '../src/stores/doorbell.ts';
+import { useGatewayAuthStore } from '../src/stores/gatewayAuth.ts';
 import { useLibraryStore } from '../src/stores/library.ts';
 
 interface FakeRect {
@@ -345,5 +346,50 @@ describe('useLibraryStore live vs sample fallback', () => {
     assert.equal(store.loadStatus, 'ready');
     assert.equal(store.dataSource, 'sample');
     assert.equal(store.items.length, 5);
+  });
+});
+
+describe('useGatewayAuthStore pairing, headers, and URL token injection', () => {
+  it('pairs with PIN, builds Bearer headers, injects query tokens, and unpairs cleanly', async () => {
+    setActivePinia(createPinia());
+    const auth = useGatewayAuthStore();
+    assert.equal(auth.isPaired, false);
+    assert.deepEqual(auth.authHeaders(), {});
+    assert.equal(auth.withAuthToken('/api/v1/doorbell/events'), '/api/v1/doorbell/events');
+
+    const pairFetch: typeof fetch = async (input, init) => {
+      assert.equal(String(input), 'http://192.168.99.10:8787/api/v1/pair/claim');
+      assert.equal(init?.method, 'POST');
+      return new Response(
+        JSON.stringify({
+          deviceId: 'tv-abc123',
+          token: 'secret-tv-token',
+          deviceName: 'Living Room C2',
+          pairedAt: '2026-12-12T16:30:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const result = await auth.pairWithPin(
+      { gatewayUrl: 'http://192.168.99.10:8787/', pin: '123456', deviceName: 'Living Room C2' },
+      pairFetch,
+    );
+    assert.equal(result.ok, true);
+    assert.equal(auth.isPaired, true);
+    assert.equal(auth.deviceName, 'Living Room C2');
+    assert.deepEqual(auth.authHeaders(), { Authorization: 'Bearer secret-tv-token' });
+    assert.equal(
+      auth.withAuthToken('/api/v1/doorbell/events'),
+      'http://192.168.99.10:8787/api/v1/doorbell/events?token=secret-tv-token',
+    );
+    assert.equal(
+      auth.withAuthToken('/api/v1/library/items/abc/stream?quality=hd'),
+      'http://192.168.99.10:8787/api/v1/library/items/abc/stream?quality=hd&token=secret-tv-token',
+    );
+
+    auth.unpair();
+    assert.equal(auth.isPaired, false);
+    assert.deepEqual(auth.authHeaders(), {});
   });
 });

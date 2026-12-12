@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { useGatewayAuthStore } from './gatewayAuth'
 
 export type DoorbellState = 'sleeping' | 'waking' | 'live' | 'ringing' | 'offline'
 
@@ -49,6 +50,7 @@ async function fetchJsonWithTimeout<T>(
   url: string,
   method: 'GET' | 'POST',
   fetchImpl: typeof fetch,
+  headers: Record<string, string> = {},
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<T | null> {
   if (typeof fetchImpl !== 'function') return null
@@ -57,7 +59,7 @@ async function fetchJsonWithTimeout<T>(
   try {
     const res = await fetchImpl(url, {
       method,
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...headers },
       signal: controller.signal,
     })
     if (!res.ok) return null
@@ -142,10 +144,12 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   }
 
   async function fetchStatus(fetchImpl: typeof fetch = globalThis.fetch) {
+    const auth = useGatewayAuthStore()
     const data = await fetchJsonWithTimeout<DoorbellStatus>(
-      '/api/v1/doorbell/status',
+      auth.apiUrl('/api/v1/doorbell/status'),
       'GET',
       fetchImpl,
+      auth.authHeaders(),
     )
     if (!data) {
       gatewayReachable.value = false
@@ -163,13 +167,15 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     if (busy.value) return status.value.session
     busy.value = true
     dismissRingBanner()
+    const auth = useGatewayAuthStore()
     const previousState = status.value.state
     status.value = { ...status.value, state: 'waking' }
     try {
       const session = await fetchJsonWithTimeout<DoorbellSession>(
-        '/api/v1/doorbell/stream/start',
+        auth.apiUrl('/api/v1/doorbell/stream/start'),
         'POST',
         fetchImpl,
+        auth.authHeaders(),
         5000,
       )
       if (!session || !session.sessionId) {
@@ -194,10 +200,12 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   async function stopLive(fetchImpl: typeof fetch = globalThis.fetch) {
     stopCountdown()
     remainingSeconds.value = 0
+    const auth = useGatewayAuthStore()
     const res = await fetchJsonWithTimeout<{ stopped: boolean; state: DoorbellState }>(
-      '/api/v1/doorbell/stream/stop',
+      auth.apiUrl('/api/v1/doorbell/stream/stop'),
       'POST',
       fetchImpl,
+      auth.authHeaders(),
     )
     status.value = {
       ...status.value,
@@ -208,10 +216,12 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   }
 
   async function triggerMockRing(fetchImpl: typeof fetch = globalThis.fetch) {
+    const auth = useGatewayAuthStore()
     const res = await fetchJsonWithTimeout<{ message?: string; at?: string }>(
-      '/api/v1/doorbell/mock/ring',
+      auth.apiUrl('/api/v1/doorbell/mock/ring'),
       'POST',
       fetchImpl,
+      auth.authHeaders(),
     )
     if (!res) return false
     gatewayReachable.value = true
@@ -225,7 +235,8 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   function connectEvents() {
     if (eventSource || typeof globalThis.EventSource !== 'function') return
     try {
-      const source = new globalThis.EventSource('/api/v1/doorbell/events')
+      const auth = useGatewayAuthStore()
+      const source = new globalThis.EventSource(auth.withAuthToken('/api/v1/doorbell/events'))
       eventSource = source
       source.onopen = () => {
         sseConnected.value = true

@@ -1,5 +1,5 @@
-import { GATEWAY_HOST, readGatewayPort } from './config.mjs';
-import { createGatewayServer, listenOnLoopback } from './server.mjs';
+import { isLanAuthRequired, readGatewayHost, readGatewayPort } from './config.mjs';
+import { createGatewayServer, listenOnHost } from './server.mjs';
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -44,12 +44,14 @@ async function main() {
     return;
   }
 
+  const host = readGatewayHost(process.env);
+  const lanAuth = isLanAuthRequired(process.env, host);
   const server = createGatewayServer();
   try {
-    await listenOnLoopback(server, port);
+    await listenOnHost(server, port, host);
   } catch (error) {
     console.error(
-      `Nexus gateway could not listen on ${GATEWAY_HOST}:${port} (${describeSystemError(error)}). ` +
+      `Nexus gateway could not listen on ${host}:${port} (${describeSystemError(error)}). ` +
         'Choose another NEXUS_GATEWAY_PORT or stop the process that uses this port.',
     );
     process.exitCode = 1;
@@ -62,7 +64,9 @@ async function main() {
     process.exitCode = 1;
   });
   registerShutdownHandlers(server);
-  console.log(`Nexus gateway (mock mode) listening on http://${GATEWAY_HOST}:${port}`);
+  console.log(
+    `Nexus gateway listening on http://${host}:${port} (lanAuthRequired=${lanAuth})`,
+  );
 }
 
 main().catch((error) => {

@@ -28,6 +28,7 @@ interface GatewayStatusPayload {
 export interface GatewayRepositoryOptions {
   endpoint?: string
   timeoutMs?: number
+  headers?: Record<string, string>
   fetchImpl?: typeof fetch
   fallback?: DashboardRepository
 }
@@ -83,7 +84,7 @@ export function createGatewayDashboardRepository(
       const timer = setTimeout(() => controller.abort(), timeoutMs)
       try {
         const response = await fetchImpl(endpoint, {
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', ...(options.headers ?? {}) },
           signal: controller.signal,
         })
         if (!response.ok) {

@@ -18,6 +18,7 @@ const items: readonly RailItem[] = [
   { key: 'doorbell', label: 'Doorbell', icon: '◉', to: { path: '/doorbell' } },
   { key: 'gaming', label: 'Gaming', icon: '◆', to: { path: '/gaming' } },
   { key: 'desktop', label: 'Desktop', icon: '▢', to: { path: '/desktop' } },
+  { key: 'pair', label: 'Pair TV', icon: '⚿', to: { path: '/pair' } },
 ]
 
 const emit = defineEmits<{ select: [hash: string] }>()

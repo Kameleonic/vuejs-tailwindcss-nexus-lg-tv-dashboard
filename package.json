@@ -10,7 +10,8 @@
     "build": "npm run build --workspace @nexus-tv/dashboard",
     "typecheck": "npm run typecheck --workspace @nexus-tv/dashboard",
     "test": "npm test --workspace @nexus-tv/gateway && npm test --workspace @nexus-tv/dashboard",
-    "gateway:start": "npm run start --workspace @nexus-tv/gateway"
+    "gateway:start": "npm run start --workspace @nexus-tv/gateway",
+    "webos:package": "npm run build && npx ares-package apps/dashboard/dist -o dist-ipk"
   },
   "devDependencies": {
     "@webos-tools/cli": "3.2.6"

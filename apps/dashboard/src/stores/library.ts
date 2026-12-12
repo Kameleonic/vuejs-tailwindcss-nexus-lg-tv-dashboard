@@ -1,25 +1,36 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
-  gatewayLibrary,
+  createGatewayLibraryRepository,
   type LibraryItem,
   type LibraryRepository,
 } from '../data/library'
+import { useGatewayAuthStore } from './gatewayAuth'
 
 export const useLibraryStore = defineStore('library', () => {
   const items = ref<readonly LibraryItem[]>([])
   const loadStatus = ref<'loading' | 'ready' | 'error'>('loading')
   const dataSource = ref<'live' | 'sample'>('sample')
 
-  async function load(repository: LibraryRepository = gatewayLibrary) {
+  async function load(repository?: LibraryRepository) {
     loadStatus.value = 'loading'
     try {
-      if (repository.getCatalog) {
-        const catalog = await repository.getCatalog()
+      const repo =
+        repository ??
+        (() => {
+          const auth = useGatewayAuthStore()
+          return createGatewayLibraryRepository({
+            endpoint: auth.apiUrl('/api/v1/library'),
+            headers: auth.authHeaders(),
+            resolveStreamUrl: (url) => auth.withAuthToken(url),
+          })
+        })()
+      if (repo.getCatalog) {
+        const catalog = await repo.getCatalog()
         items.value = catalog.items
         dataSource.value = catalog.dataMode
       } else {
-        items.value = await repository.getItems()
+        items.value = await repo.getItems()
         dataSource.value = 'sample'
       }
       loadStatus.value = 'ready'

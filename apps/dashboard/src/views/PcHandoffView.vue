@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { HandoffScreen } from '../data/pcHandoff'
+import { useGatewayAuthStore } from '../stores/gatewayAuth'
 
 interface HandoffStatusResponse {
   host?: {
@@ -28,11 +29,12 @@ const statusLine = computed(() => {
 
 async function probeHandoffHost() {
   if (typeof globalThis.fetch !== 'function') return
+  const auth = useGatewayAuthStore()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 1800)
   try {
-    const res = await fetch('/api/v1/handoff/status', {
-      headers: { Accept: 'application/json' },
+    const res = await fetch(auth.apiUrl('/api/v1/handoff/status'), {
+      headers: { Accept: 'application/json', ...auth.authHeaders() },
       signal: controller.signal,
     })
     if (!res.ok) return

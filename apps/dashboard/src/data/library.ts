@@ -23,6 +23,8 @@ export interface LibraryRepository {
 export interface GatewayLibraryOptions {
   endpoint?: string
   timeoutMs?: number
+  headers?: Record<string, string>
+  resolveStreamUrl?: (url: string) => string
   fetchImpl?: typeof fetch
   fallback?: LibraryRepository
 }
@@ -119,7 +121,7 @@ export function createGatewayLibraryRepository(options: GatewayLibraryOptions = 
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const response = await fetchImpl(endpoint, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', ...(options.headers ?? {}) },
         signal: controller.signal,
       })
       if (!response.ok) return sampleFallback()
@@ -127,6 +129,7 @@ export function createGatewayLibraryRepository(options: GatewayLibraryOptions = 
       if (payload?.mode !== 'live' || !Array.isArray(payload.items) || payload.items.length === 0) {
         return sampleFallback()
       }
+      const resolveUrl = options.resolveStreamUrl ?? ((u: string) => u)
       const items: LibraryItem[] = payload.items.map((item) => ({
         id: String(item.id),
         title: String(item.title ?? item.id),
@@ -134,7 +137,7 @@ export function createGatewayLibraryRepository(options: GatewayLibraryOptions = 
         mediaType: 'video',
         extension: item.extension,
         sizeBytes: item.sizeBytes,
-        streamUrl: item.streamUrl,
+        streamUrl: item.streamUrl ? resolveUrl(item.streamUrl) : undefined,
       }))
       return { dataMode: 'live', items }
     } catch {

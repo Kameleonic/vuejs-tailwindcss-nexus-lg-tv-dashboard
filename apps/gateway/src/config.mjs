@@ -6,11 +6,58 @@ export const DEFAULT_GATEWAY_PORT = 8787;
 export const DEFAULT_DOORBELL_MODE = 'mock';
 export const DEFAULT_DOORBELL_MAX_STREAM_SECONDS = 120;
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const PORT_ENV_NAME = 'NEXUS_GATEWAY_PORT';
 const PORT_PATTERN = /^[1-9][0-9]{0,4}$/;
 const MAX_PORT = 65535;
 const MAX_STREAM_MIN = 5;
 const MAX_STREAM_MAX = 600;
+
+/**
+ * Returns whether the configured bind host is strictly loopback.
+ * @param {string} host
+ * @returns {boolean}
+ */
+export function isLoopbackHost(host) {
+  return LOOPBACK_HOSTS.has(String(host).trim().toLowerCase());
+}
+
+/**
+ * Reads NEXUS_GATEWAY_HOST, defaulting to loopback 127.0.0.1.
+ * @param {Record<string, string | undefined>} env
+ * @returns {string}
+ */
+export function readGatewayHost(env = process.env) {
+  const raw = env.NEXUS_GATEWAY_HOST?.trim();
+  return raw || GATEWAY_HOST;
+}
+
+/**
+ * Fail-closed rule: LAN auth is forced true whenever bound to a non-loopback host,
+ * or explicitly enabled via NEXUS_LAN_AUTH_REQUIRED=true.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} [host]
+ * @returns {boolean}
+ */
+export function isLanAuthRequired(env = process.env, host = readGatewayHost(env)) {
+  if (!isLoopbackHost(host)) return true;
+  return String(env.NEXUS_LAN_AUTH_REQUIRED ?? '').trim().toLowerCase() === 'true';
+}
+
+/**
+ * Reads optional CORS configuration from environment variables.
+ * @param {Record<string, string | undefined>} env
+ */
+export function readCorsConfig(env = process.env) {
+  const rawOrigins = env.NEXUS_ALLOWED_ORIGINS ?? '';
+  const allowedOrigins = rawOrigins
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const allowWebosFileOrigin =
+    String(env.NEXUS_ALLOW_WEBOS_FILE_ORIGIN ?? '').trim().toLowerCase() === 'true';
+  return { allowedOrigins, allowWebosFileOrigin };
+}
 
 /**
  * Reads NEXUS_GATEWAY_PORT. Unset means the default port. Any other value must be

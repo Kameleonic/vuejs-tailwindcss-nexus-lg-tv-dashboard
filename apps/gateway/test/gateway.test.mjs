@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { parsePrivateUpstreamUrl, parsePrivateWsUrl, probeAltFNas, probeDevSwarm, probeSunshine } from '../src/adapters.mjs';
-import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, readDoorbellConfig, readGatewayPort } from '../src/config.mjs';
+import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, isLanAuthRequired, readDoorbellConfig, readGatewayPort } from '../src/config.mjs';
 import { isAllowedLoopbackOrigin } from '../src/cors.mjs';
 import { createGatewayServer, listenOnLoopback } from '../src/server.mjs';
 
@@ -248,7 +248,7 @@ describe('gateway HTTP server, adapters, and D1 doorbell endpoints', () => {
       headers: { Origin: origin },
     });
     assert.equal(optRes.status, 204);
-    assert.equal(optRes.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
+    assert.equal(optRes.headers.get('access-control-allow-methods'), 'GET, POST, DELETE, OPTIONS');
 
     const badOrigin = await fetch(`${baseUrl}/api/v1/status`, {
       headers: { Origin: 'https://evil.example' },
@@ -483,5 +483,139 @@ describe('Phase C opaque-ID media catalog and Sunshine handoff probe', () => {
 
     const rejected = await probeSunshine({ rawUrl: 'https://public.example:47990' });
     assert.equal(rejected.state, 'unknown');
+  });
+});
+
+describe('fail-closed LAN auth, 6-digit PIN pairing, and revocable TV tokens', () => {
+  it('forces lanAuthRequired true when bound to a non-loopback host', () => {
+    assert.equal(isLanAuthRequired({}), false);
+    assert.equal(isLanAuthRequired({ NEXUS_LAN_AUTH_REQUIRED: 'true' }), true);
+    assert.equal(
+      isLanAuthRequired({ NEXUS_GATEWAY_HOST: '192.168.99.10', NEXUS_LAN_AUTH_REQUIRED: 'false' }),
+      true,
+    );
+  });
+
+  it('rejects non-loopback /pair/start with 403', async () => {
+    const server = createGatewayServer({
+      env: { NEXUS_LAN_AUTH_REQUIRED: 'true' },
+      isLoopbackCheck: () => false,
+    });
+    await listenOnLoopback(server, 0);
+    const addr = server.address();
+    const url = `http://${addr.address}:${addr.port}`;
+    try {
+      const res = await fetch(`${url}/api/v1/pair/start`, { method: 'POST' });
+      assert.equal(res.status, 403);
+      assert.equal((await res.json()).error.code, 'loopback_only');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('enforces 401, PIN lockout, single-use claim, Bearer + SSE ?token=, webOS CORS, and revocation', async () => {
+    const server = createGatewayServer({
+      env: {
+        NEXUS_LAN_AUTH_REQUIRED: 'true',
+        NEXUS_ALLOW_WEBOS_FILE_ORIGIN: 'true',
+      },
+      wakeDelayMs: 10,
+    });
+    await listenOnLoopback(server, 0);
+    const addr = server.address();
+    const url = `http://${addr.address}:${addr.port}`;
+
+    try {
+      // 1. Fail-closed: /api/v1/status requires Bearer token -> 401.
+      const unauthStatus = await fetch(`${url}/api/v1/status`);
+      assert.equal(unauthStatus.status, 401);
+      assert.equal(unauthStatus.headers.get('www-authenticate'), 'Bearer');
+
+      // 2. /api/v1/pair/status is open and reports lanAuthRequired=true, paired=false.
+      const pairStatusBefore = await (await fetch(`${url}/api/v1/pair/status`)).json();
+      assert.deepEqual(pairStatusBefore, { lanAuthRequired: true, paired: false, deviceName: null });
+
+      // 3. Start pairing from loopback -> 6-digit PIN; test 5-attempt lockout.
+      const pinStart1 = await (await fetch(`${url}/api/v1/pair/start`, { method: 'POST' })).json();
+      assert.match(pinStart1.pin, /^[0-9]{6}$/);
+      const wrongPin = pinStart1.pin === '000000' ? '999999' : '000000';
+      for (let i = 0; i < 4; i++) {
+        const failRes = await fetch(`${url}/api/v1/pair/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: wrongPin, deviceName: 'LG C2' }),
+        });
+        assert.equal(failRes.status, 401);
+      }
+      const lockRes = await fetch(`${url}/api/v1/pair/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: wrongPin, deviceName: 'LG C2' }),
+      });
+      assert.equal(lockRes.status, 429);
+      assert.equal((await lockRes.json()).error.code, 'pin_locked');
+
+      // 4. Start fresh PIN and claim successfully (single-use).
+      const pinStart2 = await (await fetch(`${url}/api/v1/pair/start`, { method: 'POST' })).json();
+      const claimRes = await fetch(`${url}/api/v1/pair/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'null' },
+        body: JSON.stringify({ pin: pinStart2.pin, deviceName: 'LG webOS TV 24' }),
+      });
+      assert.equal(claimRes.status, 200);
+      assert.equal(claimRes.headers.get('access-control-allow-origin'), 'null');
+      assert.match(claimRes.headers.get('access-control-allow-headers') ?? '', /Authorization/);
+      const claimed = await claimRes.json();
+      assert.ok(claimed.deviceId);
+      assert.ok(claimed.token);
+      assert.equal(claimed.deviceName, 'LG webOS TV 24');
+
+      // Reusing same PIN must fail.
+      const reuseRes = await fetch(`${url}/api/v1/pair/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: pinStart2.pin, deviceName: 'Replay' }),
+      });
+      assert.equal(reuseRes.status, 400);
+
+      // 5. Bearer token unlocks /api/v1/status and /api/v1/pair/status.
+      const authHeaders = { Authorization: `Bearer ${claimed.token}` };
+      const authStatus = await fetch(`${url}/api/v1/status`, { headers: authHeaders });
+      assert.equal(authStatus.status, 200);
+      const pairStatusAfter = await (await fetch(`${url}/api/v1/pair/status`, { headers: authHeaders })).json();
+      assert.deepEqual(pairStatusAfter, {
+        lanAuthRequired: true,
+        paired: true,
+        deviceName: 'LG webOS TV 24',
+      });
+
+      // 6. SSE /api/v1/doorbell/events accepts ?token= and rejects missing token.
+      const unauthSse = await fetch(`${url}/api/v1/doorbell/events`);
+      assert.equal(unauthSse.status, 401);
+
+      const sseCtrl = new AbortController();
+      const authSse = await fetch(`${url}/api/v1/doorbell/events?token=${encodeURIComponent(claimed.token)}`, {
+        signal: sseCtrl.signal,
+      });
+      assert.equal(authSse.status, 200);
+      sseCtrl.abort();
+      await authSse.body?.cancel().catch(() => {});
+
+      // 7. List & revoke device -> Bearer token immediately returns 401.
+      const devicesBody = await (await fetch(`${url}/api/v1/pair/devices`)).json();
+      assert.equal(devicesBody.devices.length, 1);
+      assert.equal(devicesBody.devices[0].deviceId, claimed.deviceId);
+      assert.equal('token' in devicesBody.devices[0], false);
+
+      const revokeRes = await fetch(`${url}/api/v1/pair/devices/${claimed.deviceId}`, {
+        method: 'DELETE',
+      });
+      assert.equal(revokeRes.status, 200);
+
+      const afterRevoke = await fetch(`${url}/api/v1/status`, { headers: authHeaders });
+      assert.equal(afterRevoke.status, 401);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
