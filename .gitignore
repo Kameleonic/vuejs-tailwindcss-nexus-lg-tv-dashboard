@@ -11,3 +11,7 @@ dist-ipk/
 /tools/webos-tv-22-simulator/
 /.playwright-mcp/
 /.codex-attachments/
+/deploy/doorbell/native/bin/
+/deploy/doorbell/native/node_modules/
+/deploy/doorbell/native/data/
+/apps/gateway/.nexus-devices.json

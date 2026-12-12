@@ -1,6 +1,12 @@
 import http from 'node:http';
 import { createPairingAuth } from './auth.mjs';
-import { GATEWAY_HOST, isLanAuthRequired, readDoorbellConfig, readGatewayHost } from './config.mjs';
+import {
+  GATEWAY_HOST,
+  isLanAuthRequired,
+  readAuthStorePath,
+  readDoorbellConfig,
+  readGatewayHost,
+} from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
 import { sendError } from './http-response.mjs';
 import { createMediaLibrary } from './library.mjs';
@@ -15,7 +21,8 @@ import { createRequestHandler } from './routes.mjs';
  *   maxStreamSeconds?: number,
  *   createWebSocket?: (url: string) => WebSocket,
  *   isLoopbackCheck?: (req: import('node:http').IncomingMessage) => boolean,
- *   lanAuthRequired?: boolean
+ *   lanAuthRequired?: boolean,
+ *   authStorePath?: string
  * }} [options]
  * @returns {import('node:http').Server}
  */
@@ -23,7 +30,8 @@ export function createGatewayServer(options = {}) {
   const env = options.env ?? process.env;
   const host = readGatewayHost(env);
   const lanAuthRequired = options.lanAuthRequired ?? isLanAuthRequired(env, host);
-  const auth = createPairingAuth({ lanAuthRequired });
+  const storePath = options.authStorePath ?? readAuthStorePath(env);
+  const auth = createPairingAuth({ lanAuthRequired, storePath });
   const doorbellConfig = readDoorbellConfig(env);
   const doorbell = createDoorbellController({
     ...doorbellConfig,

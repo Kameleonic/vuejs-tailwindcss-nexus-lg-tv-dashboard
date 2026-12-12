@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const DEFAULT_PIN_TTL_MS = 120_000;
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -27,18 +29,69 @@ function timingSafeStringEqual(a, b) {
 
 /**
  * Creates a fail-closed pairing and revocable Bearer token store for TV clients.
- * @param {{ lanAuthRequired?: boolean, pinTtlMs?: number, maxAttempts?: number }} [options]
+ * Optionally persists device SHA-256 hashes (never raw tokens) to storePath.
+ * @param {{ lanAuthRequired?: boolean, pinTtlMs?: number, maxAttempts?: number, storePath?: string }} [options]
  */
 export function createPairingAuth(options = {}) {
   const lanAuthRequired = Boolean(options.lanAuthRequired);
   const pinTtlMs = options.pinTtlMs ?? DEFAULT_PIN_TTL_MS;
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const storePath = typeof options.storePath === 'string' && options.storePath.trim() !== ''
+    ? options.storePath.trim()
+    : null;
 
   /** @type {{ pin: string, expiresAtMs: number, expiresAt: string, attempts: number } | null} */
   let activePin = null;
 
   /** @type {Map<string, { deviceId: string, tokenHash: Buffer, deviceName: string, pairedAt: string }>} */
   const devices = new Map();
+
+  function loadPersistedDevices() {
+    if (!storePath) return;
+    try {
+      if (!fs.existsSync(storePath)) return;
+      const raw = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+      if (!Array.isArray(raw)) return;
+      for (const item of raw) {
+        if (
+          typeof item?.deviceId === 'string' &&
+          typeof item?.tokenHashHex === 'string' &&
+          /^[0-9a-f]{64}$/i.test(item.tokenHashHex) &&
+          typeof item?.deviceName === 'string' &&
+          typeof item?.pairedAt === 'string'
+        ) {
+          devices.set(item.deviceId, {
+            deviceId: item.deviceId,
+            tokenHash: Buffer.from(item.tokenHashHex, 'hex'),
+            deviceName: item.deviceName,
+            pairedAt: item.pairedAt,
+          });
+        }
+      }
+    } catch {
+      // Ignore missing or unreadable store files; start empty safely.
+    }
+  }
+
+  function savePersistedDevices() {
+    if (!storePath) return;
+    try {
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
+      const serialized = Array.from(devices.values()).map((d) => ({
+        deviceId: d.deviceId,
+        tokenHashHex: d.tokenHash.toString('hex'),
+        deviceName: d.deviceName,
+        pairedAt: d.pairedAt,
+      }));
+      const tmpPath = `${storePath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(serialized, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, storePath);
+    } catch {
+      // Best-effort persistence; in-memory state remains authoritative.
+    }
+  }
+
+  loadPersistedDevices();
 
   function startPairing() {
     const pin = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
@@ -105,6 +158,7 @@ export function createPairingAuth(options = {}) {
       deviceName,
       pairedAt,
     });
+    savePersistedDevices();
 
     return {
       data: {
@@ -170,7 +224,11 @@ export function createPairingAuth(options = {}) {
   }
 
   function revokeDevice(deviceId) {
-    return devices.delete(deviceId);
+    const deleted = devices.delete(deviceId);
+    if (deleted) {
+      savePersistedDevices();
+    }
+    return deleted;
   }
 
   return {

@@ -45,6 +45,16 @@ export function isLanAuthRequired(env = process.env, host = readGatewayHost(env)
 }
 
 /**
+ * Reads optional persistent auth device store path from NEXUS_AUTH_STORE_PATH.
+ * @param {Record<string, string | undefined>} env
+ * @returns {string | undefined}
+ */
+export function readAuthStorePath(env = process.env) {
+  const raw = env.NEXUS_AUTH_STORE_PATH?.trim();
+  return raw || undefined;
+}
+
+/**
  * Reads optional CORS configuration from environment variables.
  * @param {Record<string, string | undefined>} env
  */

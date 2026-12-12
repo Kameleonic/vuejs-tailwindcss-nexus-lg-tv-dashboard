@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { parsePrivateUpstreamUrl, parsePrivateWsUrl, probeAltFNas, probeDevSwarm, probeSunshine } from '../src/adapters.mjs';
+import { createPairingAuth } from '../src/auth.mjs';
 import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, isLanAuthRequired, readDoorbellConfig, readGatewayPort } from '../src/config.mjs';
 import { isAllowedLoopbackOrigin } from '../src/cors.mjs';
 import { createGatewayServer, listenOnLoopback } from '../src/server.mjs';
@@ -660,6 +661,38 @@ describe('live Home feed aggregation in /api/v1/status', () => {
       assert.match(body.featuredMedia?.streamUrl ?? '', /^\/api\/v1\/library\/items\/[0-9a-f]{16}\/stream$/);
     } finally {
       await new Promise((resolve) => feedServer.close(resolve));
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('persistent paired TV device hash store', () => {
+  it('persists paired devices across reloads and persists revocations without storing raw tokens', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-auth-store-'));
+    const storePath = path.join(tmpDir, '.nexus-devices.json');
+    try {
+      const auth1 = createPairingAuth({ lanAuthRequired: true, storePath });
+      const { pin } = auth1.startPairing();
+      const claimed = auth1.claimPairing({ pin, deviceName: 'LG OLED C2' });
+      assert.ok(claimed.data?.token);
+      assert.ok(claimed.data?.deviceId);
+
+      // Raw token must never be written to disk.
+      const diskContent = fs.readFileSync(storePath, 'utf8');
+      assert.equal(diskContent.includes(claimed.data.token), false);
+
+      // Reload a fresh instance from the same storePath -> token still verifies.
+      const auth2 = createPairingAuth({ lanAuthRequired: true, storePath });
+      const verified = auth2.verifyToken(claimed.data.token);
+      assert.equal(verified?.deviceId, claimed.data.deviceId);
+      assert.equal(verified?.deviceName, 'LG OLED C2');
+
+      // Revoke in auth2 -> fresh auth3 must reject the revoked token.
+      assert.equal(auth2.revokeDevice(claimed.data.deviceId), true);
+      const auth3 = createPairingAuth({ lanAuthRequired: true, storePath });
+      assert.equal(auth3.verifyToken(claimed.data.token), null);
+      assert.equal(auth3.listDevices().length, 0);
+    } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

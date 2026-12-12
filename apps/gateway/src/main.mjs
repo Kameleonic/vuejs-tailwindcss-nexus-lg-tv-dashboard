@@ -1,5 +1,12 @@
-import { isLanAuthRequired, readGatewayHost, readGatewayPort } from './config.mjs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isLanAuthRequired, readAuthStorePath, readGatewayHost, readGatewayPort } from './config.mjs';
 import { createGatewayServer, listenOnHost } from './server.mjs';
+
+const DEFAULT_AUTH_STORE_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../.nexus-devices.json',
+);
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -46,7 +53,8 @@ async function main() {
 
   const host = readGatewayHost(process.env);
   const lanAuth = isLanAuthRequired(process.env, host);
-  const server = createGatewayServer();
+  const authStorePath = readAuthStorePath(process.env) ?? DEFAULT_AUTH_STORE_PATH;
+  const server = createGatewayServer({ authStorePath });
   try {
     await listenOnHost(server, port, host);
   } catch (error) {

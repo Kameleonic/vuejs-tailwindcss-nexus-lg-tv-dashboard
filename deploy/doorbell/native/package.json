@@ -1,0 +1,9 @@
+{
+  "name": "nexus-doorbell-native-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local native Windows runtime for eufy-security-ws (no Docker).",
+  "dependencies": {
+    "eufy-security-ws": "^1.9.1"
+  }
+}
