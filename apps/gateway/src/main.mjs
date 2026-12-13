@@ -36,6 +36,10 @@ function registerShutdownHandlers(server) {
         process.exitCode = 1;
       }
     });
+    // server.close() waits for open connections; the dashboard's SSE event stream and any
+    // doorbell feed never end on their own, so end them now. Clients reconnect on their own.
+    server.closeIdleConnections();
+    server.closeAllConnections();
   };
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
