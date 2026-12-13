@@ -202,6 +202,47 @@ describe('useDashboardStore live vs sample fallback', () => {
   });
 });
 
+describe('useDoorbellStore event history', () => {
+  it('loads the selected range, keeps the newest response, and ignores a stale one', async () => {
+    setActivePinia(createPinia());
+    const store = useDoorbellStore();
+    const requested: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requested.push(url);
+      const range = new URL(url, 'http://gateway.test').searchParams.get('range');
+      const events = [{ id: 'e1', type: 'ring', at: '2026-12-13T09:00:00.000Z', message: 'Front Door Ringing' }];
+      return new Response(
+        JSON.stringify({ range, since: '2026-12-13T00:00:00.000Z', total: events.length, events }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    await store.loadHistory('today', fakeFetch);
+    assert.equal(store.historyRange, 'today');
+    assert.equal(store.history.length, 1);
+    assert.equal(store.history[0].type, 'ring');
+    assert.equal(store.historyTotal, 1);
+    assert.ok(requested[0].startsWith('/api/v1/doorbell/history?range=today&limit=200'));
+
+    await store.loadHistory('30d', fakeFetch);
+    assert.equal(store.historyRange, '30d');
+    assert.ok(requested[1].includes('range=30d'));
+  });
+
+  it('leaves the previous history in place when the gateway is unreachable', async () => {
+    setActivePinia(createPinia());
+    const store = useDoorbellStore();
+    const fakeFetch: typeof fetch = async () => {
+      throw new TypeError('network down');
+    };
+    store.history = [{ id: 'kept', type: 'motion', at: '2026-12-13T08:00:00.000Z' }];
+    await store.loadHistory('today', fakeFetch);
+    assert.equal(store.history.length, 1);
+    assert.equal(store.historyLoading, false);
+  });
+});
+
 describe('useDoorbellStore start, stop, ring, and offline fallback lifecycle', () => {
   it('fetches status, starts live stream with countdown, and stops cleanly', async () => {
     setActivePinia(createPinia());

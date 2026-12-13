@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { parsePrivateUpstreamUrl, parsePrivateWsUrl } from './adapters.mjs';
 import { DEFAULT_DOORBELL_MAX_STREAM_SECONDS, DEFAULT_DOORBELL_MODE } from './config.mjs';
 import { sendError } from './http-response.mjs';
+import { createEventHistory } from './event-history.mjs';
 
 const DOORBELL_MODEL = 'Eufy Video Doorbell C31 (T8223)';
 const DEFAULT_WAKE_DELAY_MS = 250;
@@ -10,6 +11,8 @@ const RING_AUTO_CLEAR_MS = 20000;
 const SSE_HEARTBEAT_MS = 25000;
 const WS_CONNECT_TIMEOUT_MS = 3000;
 const FEED_CONNECT_TIMEOUT_MS = 5000;
+const BATTERY_POLL_MS = 60000;
+const BATTERY_READ_TIMEOUT_MS = 2000;
 
 /**
  * Creates a bounded, single-flight Eufy C31 doorbell controller supporting both
@@ -22,7 +25,8 @@ const FEED_CONNECT_TIMEOUT_MS = 5000;
  *   eufyDeviceSerial?: string,
  *   go2rtcUrl?: string,
  *   go2rtcStream?: string,
- *   createWebSocket?: (url: string) => WebSocket
+ *   createWebSocket?: (url: string) => WebSocket,
+ *   eventHistory?: ReturnType<import('./event-history.mjs').createEventHistory>
  * }} [options]
  */
 export function createDoorbellController(options = {}) {
@@ -42,6 +46,13 @@ export function createDoorbellController(options = {}) {
   /** @type {'sleeping' | 'waking' | 'live' | 'ringing' | 'offline'} */
   let state = idleState();
   let lastEvent = null;
+  const eventHistory = options.eventHistory ?? createEventHistory();
+
+  /** Sets the last event shown in status and appends it to the persisted history. */
+  function recordEvent(event) {
+    lastEvent = event;
+    eventHistory.record(event);
+  }
   let activeSession = null;
   let pendingStart = null;
   let ttlTimer = null;
@@ -82,13 +93,53 @@ export function createDoorbellController(options = {}) {
     };
   }
 
+  // Bridge mode: the bridge reads the C31's battery and serves it on /api/battery. The gateway
+  // polls that endpoint in the background and reports the last good reading; null when unknown.
+  let batteryPercent = null;
+  let batteryCharging = null;
+  let batteryUpdatedAt = null;
+  let batteryTimer = null;
+
+  async function refreshBattery(fetchImpl = globalThis.fetch) {
+    if (mode !== 'bridge' || !go2rtcUrl || typeof fetchImpl !== 'function') return;
+    try {
+      const res = await fetchImpl(new URL('/api/battery', go2rtcUrl).toString(), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(BATTERY_READ_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error('battery_http_status');
+      const body = await res.json();
+      const percent = body?.percent;
+      if (Number.isInteger(percent) && percent >= 0 && percent <= 100) {
+        batteryPercent = percent;
+        batteryCharging = typeof body.charging === 'boolean' ? body.charging : null;
+        batteryUpdatedAt = typeof body.updatedAt === 'string' ? body.updatedAt : new Date().toISOString();
+      } else {
+        batteryPercent = null;
+        batteryCharging = null;
+      }
+    } catch {
+      // Bridge down or slow: report unknown rather than the last value.
+      batteryPercent = null;
+      batteryCharging = null;
+    }
+  }
+
+  if (mode === 'bridge' && go2rtcUrl) {
+    void refreshBattery();
+    batteryTimer = setInterval(() => void refreshBattery(), BATTERY_POLL_MS);
+    batteryTimer.unref?.();
+  }
+
   function getStatus() {
     return {
       model: DOORBELL_MODEL,
       mode,
       state,
       powerMode: 'wired_or_battery',
-      batteryPercent: mode === 'mock' ? 86 : null,
+      batteryPercent: mode === 'mock' ? 86 : batteryPercent,
+      batteryCharging: mode === 'bridge' ? batteryCharging : null,
+      batteryUpdatedAt: mode === 'bridge' ? batteryUpdatedAt : null,
       lastEvent,
       session: formatSession(),
     };
@@ -124,7 +175,7 @@ export function createDoorbellController(options = {}) {
       at,
       message: sourceMessage,
     };
-    lastEvent = { type: 'ring', at };
+    recordEvent({ type: 'ring', at, message: sourceMessage });
     broadcast('ring', payload);
     return payload;
   }
@@ -151,7 +202,7 @@ export function createDoorbellController(options = {}) {
       emitRing('Front Door Ringing — Press OK to View Live');
     } else if (evName === 'motion detected' || evName === 'motion_detected') {
       const at = new Date().toISOString();
-      lastEvent = { type: 'motion', at };
+      recordEvent({ type: 'motion', at });
       broadcast('motion', { type: 'motion', model: DOORBELL_MODEL, at });
     }
   }
@@ -233,7 +284,7 @@ export function createDoorbellController(options = {}) {
       expiresAtMs,
     };
     state = 'live';
-    lastEvent = { type: 'stream_live', sessionId, at: activeSession.startedAt };
+    recordEvent({ type: 'stream_live', sessionId, at: activeSession.startedAt });
     clearTtlTimer();
     ttlTimer = setTimeout(() => stopStream('ttl_expired'), maxStreamSeconds * 1000);
     ttlTimer.unref();
@@ -259,7 +310,7 @@ export function createDoorbellController(options = {}) {
     }
     state = idleState();
     const at = new Date().toISOString();
-    lastEvent = { type: 'stream_stopped', reason, at };
+    recordEvent({ type: 'stream_stopped', reason, at });
     broadcast('stream_stopped', { sessionId: previousSessionId, reason, state, at });
     return { stopped: true, reason, state, sessionId: previousSessionId, at };
   }
@@ -295,7 +346,7 @@ export function createDoorbellController(options = {}) {
     clearRingTimer();
     state = 'waking';
     const wakingAt = new Date().toISOString();
-    lastEvent = { type: 'stream_waking', at: wakingAt };
+    recordEvent({ type: 'stream_waking', at: wakingAt });
     broadcast('stream_waking', { model: DOORBELL_MODEL, state, at: wakingAt });
 
     if (mode === 'bridge') {
@@ -507,6 +558,7 @@ export function createDoorbellController(options = {}) {
     disposed = true;
     clearTtlTimer();
     clearRingTimer();
+    clearInterval(batteryTimer);
     activeSession?.abortController?.abort();
     activeSession = null;
     if (eufySocket) {
@@ -529,6 +581,7 @@ export function createDoorbellController(options = {}) {
 
   return {
     getStatus,
+    getHistory: (query) => eventHistory.list(query),
     startStream,
     stopStream,
     triggerMockRing,

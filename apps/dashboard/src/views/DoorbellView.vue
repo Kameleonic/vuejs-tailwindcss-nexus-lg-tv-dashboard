@@ -15,6 +15,51 @@ const formattedCountdown = computed(() => {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 })
 
+const batteryLevel = computed(() => {
+  const percent = doorbell.status.batteryPercent
+  if (percent === null) return 'unknown'
+  if (percent <= 20) return 'low'
+  if (percent <= 50) return 'mid'
+  return 'high'
+})
+
+const historyRanges = [
+  { value: 'today', label: 'Today' },
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+] as const
+
+const EVENT_LABELS: Record<string, string> = {
+  ring: 'Doorbell ring',
+  motion: 'Motion',
+  stream_waking: 'Live view requested',
+  stream_live: 'Live view started',
+  stream_stopped: 'Live view stopped',
+}
+
+const STOP_REASONS: Record<string, string> = {
+  user_stopped: 'Stopped by you',
+  ttl_expired: 'Auto-stopped at the time limit',
+}
+
+function eventLabel(type: string) {
+  return EVENT_LABELS[type] ?? type.replace(/_/g, ' ')
+}
+
+function eventDetail(event: { type: string; reason?: string; message?: string }) {
+  if (event.type === 'stream_stopped') return STOP_REASONS[event.reason ?? ''] ?? event.reason ?? ''
+  return event.message ?? ''
+}
+
+function formatEventTime(at: string) {
+  const date = new Date(at)
+  if (Number.isNaN(date.getTime())) return at
+  // Today shows the clock time; longer ranges need the date as well.
+  return doorbell.historyRange === 'today'
+    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : date.toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
 const stateLabel = computed(() => {
   switch (doorbell.status.state) {
     case 'live':
@@ -63,6 +108,7 @@ onMounted(async () => {
     void router.replace({ path: '/doorbell' })
   }
   startButton.value?.focus()
+  void doorbell.loadHistory()
 })
 
 onBeforeUnmount(() => {
@@ -164,6 +210,55 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
+    <section class="doorbell-history" aria-labelledby="doorbell-history-title">
+      <header class="doorbell-history-head">
+        <h2 id="doorbell-history-title">Event History</h2>
+        <div class="history-range" role="group" aria-label="History range">
+          <button
+            v-for="option in historyRanges"
+            :key="option.value"
+            type="button"
+            class="history-range-button"
+            data-spatial-focus
+            :aria-pressed="doorbell.historyRange === option.value"
+            @click="doorbell.loadHistory(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </header>
+
+      <p v-if="!doorbell.historyLoading && doorbell.history.length === 0" class="history-empty">
+        No doorbell events in this range.
+      </p>
+      <div v-else class="history-scroll">
+        <table class="history-table">
+          <caption class="history-caption">Doorbell events, newest first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Event</th>
+              <th scope="col">Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="event in doorbell.history" :key="event.id">
+              <td>
+                <time :datetime="event.at">{{ formatEventTime(event.at) }}</time>
+              </td>
+              <td>
+                <span class="history-type" :data-type="event.type">{{ eventLabel(event.type) }}</span>
+              </td>
+              <td class="history-detail">{{ eventDetail(event) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="history-footnote">
+        Showing {{ doorbell.history.length }} of {{ doorbell.historyTotal }} events.
+      </p>
+    </section>
+
     <dl class="doorbell-meta">
       <div>
         <dt>Model</dt>
@@ -173,9 +268,24 @@ onBeforeUnmount(() => {
         <dt>Power</dt>
         <dd>
           {{ doorbell.status.powerMode }}
-          <span v-if="doorbell.status.batteryPercent !== null">
-            ({{ doorbell.status.batteryPercent }}%)
-          </span>
+          <template v-if="doorbell.status.batteryPercent !== null">
+            <span
+              class="battery-meter"
+              role="meter"
+              aria-label="Doorbell battery"
+              :aria-valuenow="doorbell.status.batteryPercent"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :data-level="batteryLevel"
+              :data-charging="doorbell.status.batteryCharging === true"
+              :style="{ '--battery-fill': `${doorbell.status.batteryPercent}%` }"
+            >
+              <span class="battery-meter-track"><span class="battery-meter-fill" /></span>
+              <span class="battery-meter-value">{{ doorbell.status.batteryPercent }}%</span>
+            </span>
+            <span v-if="doorbell.status.batteryCharging === true" class="battery-charging">Charging</span>
+          </template>
+          <span v-else class="battery-unknown">Battery unknown</span>
         </dd>
       </div>
       <div>

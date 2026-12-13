@@ -2,6 +2,7 @@ import { buildStatusPayload, probeSunshine } from './adapters.mjs';
 import { isLoopbackRequest } from './auth.mjs';
 import { readCorsConfig } from './config.mjs';
 import { evaluateCors } from './cors.mjs';
+import { HISTORY_RANGES } from './event-history.mjs';
 import { sendError, sendJson, sendNoContent } from './http-response.mjs';
 import { HEALTH_BODY } from './mock-status.mjs';
 
@@ -18,6 +19,7 @@ const ROUTE_METHODS = new Map([
   ['/api/v1/library', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/status', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/events', ['GET', 'OPTIONS']],
+  ['/api/v1/doorbell/history', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/stream/start', ['POST', 'OPTIONS']],
   ['/api/v1/doorbell/stream/stop', ['POST', 'OPTIONS']],
   ['/api/v1/doorbell/mock/ring', ['POST', 'OPTIONS']],
@@ -278,6 +280,22 @@ export function createRequestHandler(context) {
 
     if (pathname === '/api/v1/doorbell/events') {
       doorbell.subscribeEvents(req, res, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/doorbell/history') {
+      const query = new URL(req.url, 'http://127.0.0.1').searchParams;
+      const range = query.get('range') ?? 'today';
+      const limit = Number(query.get('limit') ?? 200);
+      if (!HISTORY_RANGES.includes(range)) {
+        sendError(res, 400, 'bad_range', 'range must be today, 7d or 30d.', cors.headers);
+        return;
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+        sendError(res, 400, 'bad_limit', 'limit must be a whole number from 1 to 1000.', cors.headers);
+        return;
+      }
+      sendJson(res, 200, doorbell.getHistory({ range, limit }), cors.headers);
       return;
     }
 

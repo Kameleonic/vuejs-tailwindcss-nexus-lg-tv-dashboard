@@ -8,6 +8,7 @@ import {
   readGatewayHost,
 } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
+import { createEventHistory } from './event-history.mjs';
 import { redactForLog, sendError } from './http-response.mjs';
 import { createMediaLibrary } from './library.mjs';
 import { createRequestHandler } from './routes.mjs';
@@ -33,8 +34,10 @@ export function createGatewayServer(options = {}) {
   const storePath = options.authStorePath ?? readAuthStorePath(env);
   const auth = createPairingAuth({ lanAuthRequired, storePath });
   const doorbellConfig = readDoorbellConfig(env);
+  const eventHistory = options.eventHistory ?? createEventHistory({ filePath: options.eventHistoryPath ?? null });
   const doorbell = createDoorbellController({
     ...doorbellConfig,
+    eventHistory,
     maxStreamSeconds: options.maxStreamSeconds ?? doorbellConfig.maxStreamSeconds,
     wakeDelayMs: options.wakeDelayMs,
     createWebSocket: options.createWebSocket,

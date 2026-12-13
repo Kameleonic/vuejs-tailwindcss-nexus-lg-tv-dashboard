@@ -15,3 +15,5 @@ dist-ipk/
 /deploy/doorbell/native/node_modules/
 /deploy/doorbell/native/data/
 /apps/gateway/.nexus-devices.json
+/apps/gateway/.nexus-doorbell-events.jsonl
+/apps/gateway/.nexus-doorbell-events.jsonl.tmp

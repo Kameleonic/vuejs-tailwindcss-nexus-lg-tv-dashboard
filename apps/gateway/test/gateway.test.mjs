@@ -907,6 +907,41 @@ describe('authenticated doorbell media proxy', () => {
     }
   });
 
+  it('bridge mode reports the bridge battery reading and reports unknown when the bridge is down', async () => {
+    const { createServer: createHttpServer } = await import('node:http');
+    const bridge = createHttpServer((req, res) => {
+      if (req.url === '/api/battery') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ percent: 86, charging: false, updatedAt: '2026-12-13T21:00:00.000Z' }));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve));
+    const ctrl = createDoorbellController({ mode: 'bridge', go2rtcUrl: `http://127.0.0.1:${bridge.address().port}` });
+    try {
+      const deadline = Date.now() + 2000;
+      while (ctrl.getStatus().batteryPercent !== 86 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(ctrl.getStatus().batteryPercent, 86);
+      assert.equal(ctrl.getStatus().batteryCharging, false);
+      assert.equal(ctrl.getStatus().batteryUpdatedAt, '2026-12-13T21:00:00.000Z');
+    } finally {
+      ctrl.dispose();
+      await new Promise((resolve) => bridge.close(resolve));
+    }
+
+    const down = createDoorbellController({ mode: 'bridge', go2rtcUrl: 'http://127.0.0.1:1' });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(down.getStatus().batteryPercent, null);
+      assert.equal(down.getStatus().batteryCharging, null);
+    } finally {
+      down.dispose();
+    }
+  });
+
   it('bridge mode without NEXUS_GO2RTC_URL refuses to start with a 503', async () => {
     const ctrl = createDoorbellController({ mode: 'bridge' });
     assert.equal(ctrl.getStatus().state, 'offline');
