@@ -1,5 +1,5 @@
-// Runtime configuration for the first gateway slice. The bind address is fixed
-// to loopback; it is intentionally not configurable until LAN access is designed.
+// Runtime configuration for the gateway. Loopback is the default; a non-loopback
+// bind forces paired-token authentication (fail-closed).
 
 export const GATEWAY_HOST = '127.0.0.1';
 export const DEFAULT_GATEWAY_PORT = 8787;
@@ -94,7 +94,9 @@ export function readGatewayPort(env = process.env) {
  */
 export function readDoorbellConfig(env = process.env) {
   const rawMode = (env.NEXUS_DOORBELL_MODE ?? DEFAULT_DOORBELL_MODE).trim().toLowerCase();
-  const mode = rawMode === 'eufy' ? 'eufy' : 'mock';
+  // 'bridge': media from a private go2rtc-compatible upstream (NEXUS_GO2RTC_URL) with no
+  // eufy-security-ws; the bridge owns camera login, so this mode has no ring events.
+  const mode = rawMode === 'eufy' || rawMode === 'bridge' ? rawMode : 'mock';
   const rawMax = env.NEXUS_DOORBELL_MAX_STREAM_SECONDS;
   let maxStreamSeconds = DEFAULT_DOORBELL_MAX_STREAM_SECONDS;
   if (rawMax !== undefined && rawMax.trim() !== '') {

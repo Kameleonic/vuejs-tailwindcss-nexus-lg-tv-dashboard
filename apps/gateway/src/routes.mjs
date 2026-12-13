@@ -8,6 +8,7 @@ import { HEALTH_BODY } from './mock-status.mjs';
 const PLACEHOLDER_BASE = 'http://127.0.0.1';
 const MAX_JSON_BODY_BYTES = 8192;
 const LIBRARY_STREAM_PATTERN = /^\/api\/v1\/library\/items\/([a-zA-Z0-9_-]+)\/stream$/;
+const DOORBELL_FEED_PATTERN = /^\/api\/v1\/doorbell\/feed\/([a-zA-Z0-9_-]+)$/;
 const PAIR_DEVICE_PATTERN = /^\/api\/v1\/pair\/devices\/([a-zA-Z0-9_-]+)$/;
 
 const ROUTE_METHODS = new Map([
@@ -109,8 +110,9 @@ export function createRequestHandler(context) {
     }
 
     const streamMatch = LIBRARY_STREAM_PATTERN.exec(pathname);
+    const feedMatch = DOORBELL_FEED_PATTERN.exec(pathname);
     const pairDeviceMatch = PAIR_DEVICE_PATTERN.exec(pathname);
-    const allowedMethods = streamMatch
+    const allowedMethods = streamMatch || feedMatch
       ? ['GET', 'OPTIONS']
       : pairDeviceMatch
         ? ['DELETE', 'OPTIONS']
@@ -207,9 +209,10 @@ export function createRequestHandler(context) {
       return;
     }
 
-    // Fail-closed Bearer token enforcement when LAN auth is enabled.
+    // Fail-closed paired-token enforcement when LAN auth is enabled.
     if (auth.lanAuthRequired) {
-      const allowQueryToken = pathname === '/api/v1/doorbell/events' || Boolean(streamMatch);
+      const allowQueryToken = pathname === '/api/v1/doorbell/events'
+        || Boolean(streamMatch) || Boolean(feedMatch);
       const token = auth.extractToken(req, allowQueryToken);
       const device = auth.verifyToken(token);
       if (!device) {
@@ -219,6 +222,21 @@ export function createRequestHandler(context) {
         });
         return;
       }
+    }
+
+    if (feedMatch) {
+      // Media is token-gated even on loopback: a <video src> cannot send a Bearer header,
+      // so a query token is accepted here and must be redacted from logs and evidence.
+      const device = auth.verifyToken(auth.extractToken(req, true));
+      if (!device) {
+        sendError(res, 401, 'unauthorized', 'Valid paired device token is required.', {
+          ...cors.headers,
+          'WWW-Authenticate': 'Bearer',
+        });
+        return;
+      }
+      doorbell.streamFeed(feedMatch[1], req, res, cors.headers, { fetchImpl });
+      return;
     }
 
     if (streamMatch) {

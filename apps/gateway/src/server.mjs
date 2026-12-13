@@ -8,7 +8,7 @@ import {
   readGatewayHost,
 } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
-import { sendError } from './http-response.mjs';
+import { redactForLog, sendError } from './http-response.mjs';
 import { createMediaLibrary } from './library.mjs';
 import { createRequestHandler } from './routes.mjs';
 
@@ -53,7 +53,7 @@ export function createGatewayServer(options = {}) {
 
   const server = http.createServer((req, res) => {
     Promise.resolve(handleRequest(req, res)).catch((error) => {
-      console.error('Nexus gateway request failed:', error);
+      console.error('Nexus gateway request failed:', redactForLog(error));
       if (res.headersSent) {
         res.destroy();
         return;

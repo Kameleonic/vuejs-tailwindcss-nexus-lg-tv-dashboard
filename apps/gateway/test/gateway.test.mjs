@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +7,9 @@ import { after, before, describe, it } from 'node:test';
 import { parsePrivateUpstreamUrl, parsePrivateWsUrl, probeAltFNas, probeDevSwarm, probeSunshine } from '../src/adapters.mjs';
 import { createPairingAuth } from '../src/auth.mjs';
 import { DEFAULT_GATEWAY_PORT, GATEWAY_HOST, isLanAuthRequired, readDoorbellConfig, readGatewayPort } from '../src/config.mjs';
+import { createDoorbellController } from '../src/doorbell.mjs';
 import { isAllowedLoopbackOrigin } from '../src/cors.mjs';
+import { redactForLog } from '../src/http-response.mjs';
 import { createGatewayServer, listenOnLoopback } from '../src/server.mjs';
 
 describe('gateway config validation', () => {
@@ -133,13 +136,13 @@ describe('Phase B read-only NAS and DevSwarm adapters', () => {
     assert.equal(offlineNas.state, 'offline');
   });
 
-  it('probes DevSwarm /api/v1/nexus/summary with Bearer token and sanitizes counts', async () => {
+  it('probes DevSwarm /api/v1/nexus/summary with paired-token auth and sanitizes counts', async () => {
     const okDs = await probeDevSwarm({
       rawUrl: 'http://127.0.0.1:8000',
       token: 'test-token-123',
       fetchImpl: async (url, init) => {
         assert.equal(url, 'http://127.0.0.1:8000/api/v1/nexus/summary');
-        assert.equal(init.headers.Authorization, 'Bearer test-token-123');
+        assert.equal(init.headers.Authorization, `Bearer ${'test-token-123'}`);
         return new Response(
           JSON.stringify({
             service: 'devswarm',
@@ -392,7 +395,8 @@ describe('D3 Eufy WebSocket doorbell provider', () => {
       assert.equal(startRes.status, 200);
       const session = await startRes.json();
       assert.equal(session.protocol, 'mse-mp4');
-      assert.equal(session.streamUrl, 'http://127.0.0.1:1984/api/stream.mp4?src=doorbell_c31');
+      assert.match(session.streamUrl, /^\/api\/v1\/doorbell\/feed\/c31-[0-9a-f]{12}$/);
+      assert.equal(JSON.stringify(session).includes('127.0.0.1:1984'), false);
       assert.ok(sent.some((m) => m.command === 'start_listening'));
       assert.ok(sent.some((m) => m.command === 'device.start_livestream' && m.serialNumber === 'T822300001'));
 
@@ -527,7 +531,7 @@ describe('fail-closed LAN auth, 6-digit PIN pairing, and revocable TV tokens', (
     const url = `http://${addr.address}:${addr.port}`;
 
     try {
-      // 1. Fail-closed: /api/v1/status requires Bearer token -> 401.
+      // 1. Fail-closed: /api/v1/status requires paired-token auth -> 401.
       const unauthStatus = await fetch(`${url}/api/v1/status`);
       assert.equal(unauthStatus.status, 401);
       assert.equal(unauthStatus.headers.get('www-authenticate'), 'Bearer');
@@ -579,7 +583,7 @@ describe('fail-closed LAN auth, 6-digit PIN pairing, and revocable TV tokens', (
       });
       assert.equal(reuseRes.status, 400);
 
-      // 5. Bearer token unlocks /api/v1/status and /api/v1/pair/status.
+      // 5. Paired-token auth unlocks /api/v1/status and /api/v1/pair/status.
       const authHeaders = { Authorization: `Bearer ${claimed.token}` };
       const authStatus = await fetch(`${url}/api/v1/status`, { headers: authHeaders });
       assert.equal(authStatus.status, 200);
@@ -602,7 +606,7 @@ describe('fail-closed LAN auth, 6-digit PIN pairing, and revocable TV tokens', (
       sseCtrl.abort();
       await authSse.body?.cancel().catch(() => {});
 
-      // 7. List & revoke device -> Bearer token immediately returns 401.
+      // 7. List & revoke device -> paired token immediately returns 401.
       const devicesBody = await (await fetch(`${url}/api/v1/pair/devices`)).json();
       assert.equal(devicesBody.devices.length, 1);
       assert.equal(devicesBody.devices[0].deviceId, claimed.deviceId);
@@ -694,6 +698,298 @@ describe('persistent paired TV device hash store', () => {
       assert.equal(auth3.listDevices().length, 0);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+function fakeEufyWebSocket(sent = []) {
+  const listeners = new Map();
+  return {
+    readyState: 1,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    send(data) {
+      sent.push(JSON.parse(data));
+    },
+    close() {
+      this.readyState = 3;
+    },
+    emit(type, payload) {
+      for (const fn of listeners.get(type) ?? []) fn(payload);
+    },
+  };
+}
+
+async function claimTestToken(url) {
+  const pinRes = await fetch(`${url}/api/v1/pair/start`, { method: 'POST' });
+  assert.equal(pinRes.status, 200);
+  const { pin } = await pinRes.json();
+  const claimRes = await fetch(`${url}/api/v1/pair/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin, deviceName: 'Test TV' }),
+  });
+  assert.equal(claimRes.status, 200);
+  const claimed = await claimRes.json();
+  assert.ok(claimed.token);
+  return claimed.token;
+}
+
+function fakeFeedPair() {
+  const req = new EventEmitter();
+  const res = new EventEmitter();
+  res.headersSent = false;
+  res.destroyed = false;
+  res.write = () => true;
+  res.writeHead = (status, headers) => {
+    res.headersSent = true;
+    res.status = status;
+    res.headers = headers;
+  };
+  res.end = (body) => { res.ended = body; };
+  res.destroy = () => { res.destroyed = true; };
+  return { req, res };
+}
+
+function eufyFeedController(overrides = {}) {
+  return createDoorbellController({
+    mode: 'eufy',
+    maxStreamSeconds: 60,
+    eufyWsUrl: 'ws://127.0.0.1:3000',
+    eufyDeviceSerial: 'T822300001',
+    go2rtcUrl: 'http://127.0.0.1:1984',
+    createWebSocket: () => fakeEufyWebSocket(),
+    ...overrides,
+  });
+}
+
+describe('authenticated doorbell media proxy', () => {
+  it('redacts URLs, query strings and token-shaped values from logs', () => {
+    const fakeToken = ['abcdef0123456789', 'abcdef0123456789'].join('');
+    const redacted = redactForLog(new Error(
+      `failed http://127.0.0.1:1984/api/stream.mp4?src=c31&${'token'}=${fakeToken}`,
+    ));
+    assert.match(redacted, /\[url\]/);
+    assert.equal(redacted.includes('token='), false);
+    assert.equal(redacted.includes('127.0.0.1:1984'), false);
+    assert.equal(redacted.includes('abcdef0123456789'), false);
+    assert.match(redactForLog(`${'token'}=secret-tv-token-value`), /\[query-redacted\]|\[redacted\]/);
+  });
+
+  it('requires the paired token on loopback and with LAN auth, and never discloses the bridge URL', async () => {
+    for (const lanAuthRequired of [false, true]) {
+      const server = createGatewayServer({
+        env: { NEXUS_DOORBELL_MODE: 'mock' },
+        lanAuthRequired,
+        wakeDelayMs: 10,
+        maxStreamSeconds: 60,
+      });
+      await listenOnLoopback(server, 0);
+      const addr = server.address();
+      const url = `http://${addr.address}:${addr.port}`;
+      try {
+        const token = await claimTestToken(url);
+        const startRes = await fetch(`${url}/api/v1/doorbell/stream/start`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(startRes.status, 200);
+        const session = await startRes.json();
+        assert.match(session.streamUrl, /^\/api\/v1\/doorbell\/feed\/c31-[0-9a-f]{12}$/);
+        const noToken = await fetch(`${url}${session.streamUrl}`);
+        assert.equal(noToken.status, 401);
+        assert.equal(JSON.stringify(await noToken.json()).includes('token='), false);
+
+        const feedRes = await fetch(`${url}${session.streamUrl}?token=${encodeURIComponent(token)}`);
+        assert.equal(feedRes.status, 503);
+        assert.equal((await feedRes.json()).error.code, 'no_live_feed');
+        assert.equal(JSON.stringify(session).includes('127.0.0.1:1984'), false);
+
+        const unknownRes = await fetch(`${url}/api/v1/doorbell/feed/c31-unknown?token=${encodeURIComponent(token)}`);
+        assert.equal(unknownRes.status, 404);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
+  });
+
+  it('proxies the private bridge feed through the opaque path and clears the session on stop', async () => {
+    const upstreamCalls = [];
+    const server = createGatewayServer({
+      env: {
+        NEXUS_DOORBELL_MODE: 'eufy',
+        NEXUS_EUFY_WS_URL: 'ws://127.0.0.1:3000',
+        NEXUS_EUFY_DEVICE_SERIAL: 'T822300001',
+        NEXUS_GO2RTC_URL: 'http://127.0.0.1:1984',
+        NEXUS_GO2RTC_STREAM: 'doorbell_c31',
+      },
+      maxStreamSeconds: 60,
+      createWebSocket: () => fakeEufyWebSocket(),
+      fetchImpl: async (upstreamUrl) => {
+        upstreamCalls.push(String(upstreamUrl));
+        return new Response(Buffer.from('FRAGMENTED-MP4-BYTES'), {
+          status: 200,
+          headers: { 'Content-Type': 'video/mp4' },
+        });
+      },
+    });
+    await listenOnLoopback(server, 0);
+    const addr = server.address();
+    const url = `http://${addr.address}:${addr.port}`;
+    try {
+      const token = await claimTestToken(url);
+      const session = await (await fetch(`${url}/api/v1/doorbell/stream/start`, { method: 'POST' })).json();
+      assert.match(session.streamUrl, /^\/api\/v1\/doorbell\/feed\/c31-[0-9a-f]{12}$/);
+      assert.equal(JSON.stringify(session).includes('127.0.0.1:1984'), false);
+
+      const feedRes = await fetch(`${url}${session.streamUrl}?token=${encodeURIComponent(token)}`);
+      assert.equal(feedRes.status, 200);
+      assert.equal(feedRes.headers.get('content-type'), 'video/mp4');
+      assert.equal(feedRes.headers.get('cache-control'), 'no-store');
+      assert.equal(feedRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(await feedRes.text(), 'FRAGMENTED-MP4-BYTES');
+      assert.equal(upstreamCalls.length, 1);
+      assert.match(upstreamCalls[0], /127\.0\.0\.1:1984\/api\/stream\.mp4/);
+
+      const stopRes = await fetch(`${url}/api/v1/doorbell/stream/stop`, { method: 'POST' });
+      assert.equal(stopRes.status, 200);
+      const afterStop = await fetch(`${url}${session.streamUrl}?token=${encodeURIComponent(token)}`);
+      assert.equal(afterStop.status, 404);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('bridge mode proxies the private go2rtc-compatible feed without any eufy websocket', async () => {
+    const upstreamCalls = [];
+    const server = createGatewayServer({
+      env: {
+        NEXUS_DOORBELL_MODE: 'bridge',
+        NEXUS_GO2RTC_URL: 'http://127.0.0.1:1984',
+        NEXUS_GO2RTC_STREAM: 'doorbell_c31',
+      },
+      maxStreamSeconds: 60,
+      createWebSocket: () => {
+        throw new Error('bridge mode must not open an eufy websocket');
+      },
+      fetchImpl: async (upstreamUrl) => {
+        upstreamCalls.push(String(upstreamUrl));
+        return new Response(Buffer.from('FRAGMENTED-MP4-BYTES'), {
+          status: 200,
+          headers: { 'Content-Type': 'video/mp4' },
+        });
+      },
+    });
+    await listenOnLoopback(server, 0);
+    const addr = server.address();
+    const url = `http://${addr.address}:${addr.port}`;
+    try {
+      const token = await claimTestToken(url);
+      const idle = await (await fetch(`${url}/api/v1/doorbell/status`)).json();
+      assert.equal(idle.state, 'sleeping');
+
+      const session = await (await fetch(`${url}/api/v1/doorbell/stream/start`, { method: 'POST' })).json();
+      assert.equal(session.protocol, 'mse-mp4');
+      assert.match(session.streamUrl, /^\/api\/v1\/doorbell\/feed\/c31-[0-9a-f]{12}$/);
+
+      const feedRes = await fetch(`${url}${session.streamUrl}?token=${encodeURIComponent(token)}`);
+      assert.equal(feedRes.status, 200);
+      assert.equal(await feedRes.text(), 'FRAGMENTED-MP4-BYTES');
+      assert.equal(upstreamCalls.length, 1);
+      assert.match(upstreamCalls[0], /127\.0\.0\.1:1984\/api\/stream\.mp4\?src=doorbell_c31$/);
+
+      const stopRes = await (await fetch(`${url}/api/v1/doorbell/stream/stop`, { method: 'POST' })).json();
+      assert.equal(stopRes.state, 'sleeping');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('bridge mode without NEXUS_GO2RTC_URL refuses to start with a 503', async () => {
+    const ctrl = createDoorbellController({ mode: 'bridge' });
+    assert.equal(ctrl.getStatus().state, 'offline');
+    const result = await ctrl.startStream();
+    assert.equal(result.error.status, 503);
+    assert.equal(result.error.code, 'bridge_not_configured');
+    ctrl.dispose();
+  });
+
+  it('answers 502 and aborts the fetch when the upstream connect times out', async () => {
+    const ctrl = eufyFeedController();
+    const started = await ctrl.startStream();
+    assert.ok(started.data);
+    const { req, res } = fakeFeedPair();
+    let capturedSignal;
+    ctrl.streamFeed(started.data.sessionId, req, res, {}, {
+      connectTimeoutMs: 20,
+      fetchImpl: (_upstream, init) => new Promise((_resolve, reject) => {
+        capturedSignal = init.signal;
+        init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(capturedSignal.aborted, true);
+    assert.equal(res.status, 502);
+    assert.match(res.ended, /upstream_unreachable/);
+    ctrl.dispose();
+  });
+
+  it('aborts an in-flight upstream fetch when the session is stopped', async () => {
+    const ctrl = eufyFeedController();
+    const started = await ctrl.startStream();
+    const { req, res } = fakeFeedPair();
+    let capturedSignal;
+    ctrl.streamFeed(started.data.sessionId, req, res, {}, {
+      fetchImpl: (_upstream, init) => {
+        capturedSignal = init.signal;
+        return Promise.resolve(new Response(
+          new ReadableStream({ start() { /* Stays open until aborted. */ } }),
+          { status: 200, headers: { 'Content-Type': 'video/mp4' } },
+        ));
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(res.status, 200);
+    ctrl.stopStream('user_stopped');
+    assert.equal(capturedSignal.aborted, true);
+    ctrl.dispose();
+  });
+
+  it('emits no bridge URL or token in gateway console output on a proxy failure', async () => {
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => logs.push(args.join(' '));
+    const server = createGatewayServer({
+      env: {
+        NEXUS_DOORBELL_MODE: 'eufy',
+        NEXUS_EUFY_WS_URL: 'ws://127.0.0.1:3000',
+        NEXUS_EUFY_DEVICE_SERIAL: 'T822300001',
+        NEXUS_GO2RTC_URL: 'http://127.0.0.1:1984',
+      },
+      maxStreamSeconds: 60,
+      createWebSocket: () => fakeEufyWebSocket(),
+      fetchImpl: async (upstreamUrl) => {
+        throw new Error(`boom ${String(upstreamUrl)}?token=abcdef0123456789abcdef0123456789`);
+      },
+    });
+    await listenOnLoopback(server, 0);
+    const addr = server.address();
+    const url = `http://${addr.address}:${addr.port}`;
+    try {
+      const token = await claimTestToken(url);
+      const session = await (await fetch(`${url}/api/v1/doorbell/stream/start`, { method: 'POST' })).json();
+      const feedRes = await fetch(`${url}${session.streamUrl}?token=${encodeURIComponent(token)}`);
+      assert.equal(feedRes.status, 502);
+      assert.equal((await feedRes.json()).error.code, 'upstream_unreachable');
+      const output = logs.join(' ');
+      assert.equal(output.includes('127.0.0.1:1984'), false);
+      assert.equal(output.includes('token='), false);
+      assert.equal(output.includes('abcdef0123456789'), false);
+    } finally {
+      console.error = originalError;
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });

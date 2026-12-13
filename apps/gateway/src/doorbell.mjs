@@ -1,18 +1,21 @@
 import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
 import { parsePrivateUpstreamUrl, parsePrivateWsUrl } from './adapters.mjs';
 import { DEFAULT_DOORBELL_MAX_STREAM_SECONDS, DEFAULT_DOORBELL_MODE } from './config.mjs';
+import { sendError } from './http-response.mjs';
 
 const DOORBELL_MODEL = 'Eufy Video Doorbell C31 (T8223)';
 const DEFAULT_WAKE_DELAY_MS = 250;
 const RING_AUTO_CLEAR_MS = 20000;
 const SSE_HEARTBEAT_MS = 25000;
 const WS_CONNECT_TIMEOUT_MS = 3000;
+const FEED_CONNECT_TIMEOUT_MS = 5000;
 
 /**
  * Creates a bounded, single-flight Eufy C31 doorbell controller supporting both
  * mock mode and live eufy-security-ws + go2rtc bridge mode (D3).
  * @param {{
- *   mode?: 'mock' | 'eufy',
+ *   mode?: 'mock' | 'eufy' | 'bridge',
  *   maxStreamSeconds?: number,
  *   wakeDelayMs?: number,
  *   eufyWsUrl?: string,
@@ -33,9 +36,11 @@ export function createDoorbellController(options = {}) {
   const createWebSocket = options.createWebSocket ?? ((url) => new globalThis.WebSocket(url));
 
   const eufyConfigured = Boolean(mode === 'eufy' && eufyWsUrl && go2rtcUrl && eufyDeviceSerial);
+  const bridgeConfigured = Boolean(mode === 'bridge' && go2rtcUrl);
+  const idleState = () => (mode === 'mock' || eufyConfigured || bridgeConfigured ? 'sleeping' : 'offline');
 
   /** @type {'sleeping' | 'waking' | 'live' | 'ringing' | 'offline'} */
-  let state = mode === 'mock' || eufyConfigured ? 'sleeping' : 'offline';
+  let state = idleState();
   let lastEvent = null;
   let activeSession = null;
   let pendingStart = null;
@@ -213,13 +218,15 @@ export function createDoorbellController(options = {}) {
     });
   }
 
-  function activateSession({ streamUrl, protocol }) {
+  function activateSession({ upstreamUrl, protocol }) {
     const nowMs = Date.now();
     const expiresAtMs = nowMs + maxStreamSeconds * 1000;
     const sessionId = `c31-${crypto.randomBytes(6).toString('hex')}`;
     activeSession = {
       sessionId,
-      streamUrl,
+      streamUrl: `/api/v1/doorbell/feed/${sessionId}`,
+      upstreamUrl: upstreamUrl ?? null,
+      abortController: new AbortController(),
       protocol,
       startedAt: new Date(nowMs).toISOString(),
       expiresAt: new Date(expiresAtMs).toISOString(),
@@ -240,6 +247,7 @@ export function createDoorbellController(options = {}) {
     clearTtlTimer();
     clearRingTimer();
     const previousSessionId = activeSession?.sessionId ?? null;
+    activeSession?.abortController?.abort();
     activeSession = null;
     pendingStart = null;
     if (mode === 'eufy' && eufySocket && eufySocket.readyState === 1 && eufyDeviceSerial) {
@@ -249,7 +257,7 @@ export function createDoorbellController(options = {}) {
         // Best-effort stop command.
       }
     }
-    state = mode === 'mock' || eufyConfigured ? 'sleeping' : 'offline';
+    state = idleState();
     const at = new Date().toISOString();
     lastEvent = { type: 'stream_stopped', reason, at };
     broadcast('stream_stopped', { sessionId: previousSessionId, reason, state, at });
@@ -267,6 +275,15 @@ export function createDoorbellController(options = {}) {
         },
       };
     }
+    if (mode === 'bridge' && !bridgeConfigured) {
+      return {
+        error: {
+          status: 503,
+          code: 'bridge_not_configured',
+          message: 'Configure a private NEXUS_GO2RTC_URL to enable bridge mode.',
+        },
+      };
+    }
 
     if (activeSession && state === 'live') {
       return { data: formatSession() };
@@ -281,6 +298,15 @@ export function createDoorbellController(options = {}) {
     lastEvent = { type: 'stream_waking', at: wakingAt };
     broadcast('stream_waking', { model: DOORBELL_MODEL, state, at: wakingAt });
 
+    if (mode === 'bridge') {
+      // The bridge answers the feed request immediately and holds the camera warm-up itself.
+      const upstreamUrl = new URL(
+        `/api/stream.mp4?src=${encodeURIComponent(go2rtcStream)}`,
+        go2rtcUrl,
+      ).toString();
+      return { data: activateSession({ upstreamUrl, protocol: 'mse-mp4' }) };
+    }
+
     if (mode === 'eufy') {
       pendingStart = (async () => {
         try {
@@ -289,11 +315,11 @@ export function createDoorbellController(options = {}) {
             return { data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } };
           }
           sendEufyCommand(ws, 'device.start_livestream', { serialNumber: eufyDeviceSerial });
-          const streamUrl = new URL(
+          const upstreamUrl = new URL(
             `/api/stream.mp4?src=${encodeURIComponent(go2rtcStream)}`,
             go2rtcUrl,
           ).toString();
-          return { data: activateSession({ streamUrl, protocol: 'mse-mp4' }) };
+          return { data: activateSession({ upstreamUrl, protocol: 'mse-mp4' }) };
         } catch {
           state = 'offline';
           return {
@@ -317,9 +343,8 @@ export function createDoorbellController(options = {}) {
           resolve({ data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } });
           return;
         }
-        const previewId = crypto.randomBytes(4).toString('hex');
         const snapshot = activateSession({
-          streamUrl: `/api/v1/doorbell/mock/feed?preview=${previewId}`,
+          upstreamUrl: null,
           protocol: 'mock-live-stage',
         });
         pendingStart = null;
@@ -342,6 +367,105 @@ export function createDoorbellController(options = {}) {
       };
     }
     return { data: emitRing('Front Door Ringing — Press OK to View Live') };
+  }
+
+  /**
+   * Streams the private bridge feed through an authenticated, opaque gateway path.
+   * The upstream URL never leaves this process; only generic errors are returned.
+   * @param {string} sessionId
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {Record<string, string>} corsHeaders
+   * @param {{ fetchImpl?: typeof fetch, connectTimeoutMs?: number }} [options]
+   */
+  function streamFeed(sessionId, req, res, corsHeaders, options = {}) {
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    const session = activeSession;
+    if (
+      !session ||
+      session.sessionId !== sessionId ||
+      state !== 'live' ||
+      Date.now() >= session.expiresAtMs
+    ) {
+      sendError(res, 404, 'not_found', 'Live feed not found or expired.', corsHeaders);
+      return;
+    }
+    if (!session.upstreamUrl) {
+      sendError(res, 503, 'no_live_feed', 'No live feed is available for this session.', corsHeaders);
+      return;
+    }
+
+    const controller = new AbortController();
+    let settled = false;
+    let timedOut = false;
+    const stop = () => {
+      if (settled) return;
+      settled = true;
+      controller.abort();
+    };
+    const onSessionEnd = () => stop();
+    session.abortController.signal.addEventListener('abort', onSessionEnd, { once: true });
+    req.once('close', stop);
+    res.once('close', stop);
+    res.once('close', () => session.abortController.signal.removeEventListener('abort', onSessionEnd));
+    const connectTimer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, options.connectTimeoutMs ?? FEED_CONNECT_TIMEOUT_MS);
+    connectTimer.unref?.();
+
+    void (async () => {
+      let upstream;
+      try {
+        upstream = await fetchImpl(session.upstreamUrl, {
+          signal: controller.signal,
+          headers: { Accept: 'video/mp4' },
+        });
+      } catch {
+        clearTimeout(connectTimer);
+        // A connect timeout must still answer the client (unlike a real disconnect).
+        if ((timedOut || !settled) && !res.headersSent && !res.destroyed) {
+          sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
+        }
+        return;
+      }
+      clearTimeout(connectTimer);
+      const contentType = upstream.headers?.get?.('content-type') ?? '';
+      if (!upstream.ok || !contentType.startsWith('video/') || !upstream.body) {
+        try { upstream.body?.cancel?.(); } catch { /* Ignore cancellation errors. */ }
+        if (!settled && !res.headersSent) {
+          sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
+        }
+        return;
+      }
+      if (settled || res.destroyed) {
+        try { upstream.body.cancel(); } catch { /* Ignore cancellation errors. */ }
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        ...corsHeaders,
+      });
+      const stream = Readable.fromWeb(upstream.body);
+      stream.on('error', () => {
+        if (!res.destroyed) res.destroy();
+      });
+      res.once('close', () => {
+        controller.abort();
+        try { stream.destroy(); } catch { /* Ignore already-closed streams. */ }
+      });
+      stream.pipe(res);
+    })().catch(() => {
+      clearTimeout(connectTimer);
+      if (!res.headersSent && !res.destroyed) {
+        sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    });
   }
 
   /**
@@ -383,6 +507,8 @@ export function createDoorbellController(options = {}) {
     disposed = true;
     clearTtlTimer();
     clearRingTimer();
+    activeSession?.abortController?.abort();
+    activeSession = null;
     if (eufySocket) {
       try {
         eufySocket.close();
@@ -407,6 +533,7 @@ export function createDoorbellController(options = {}) {
     stopStream,
     triggerMockRing,
     subscribeEvents,
+    streamFeed,
     dispose,
   };
 }

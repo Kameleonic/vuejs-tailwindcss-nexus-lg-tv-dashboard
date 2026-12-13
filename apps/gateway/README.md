@@ -1,6 +1,6 @@
 # Nexus gateway
 
-The Node HTTP gateway defaults to `127.0.0.1:8787`. Source supports pairing, status adapters, a media library and doorbell controls; see [progress](../../PROGRESS.md) for source observations and evidence. The [first-slice ADR](../../docs/adr/gateway-loopback-first-slice.md) is historical. Live LAN and physical-device behavior remain unverified.
+The Node HTTP gateway defaults to `127.0.0.1:8787`. Source supports pairing, status adapters, a media library and doorbell controls; see [progress](../../PROGRESS.md) for source observations and evidence. The [first-slice ADR](../../docs/adr/gateway-loopback-first-slice.md) is historical and superseded for LAN access by [ADR 0003](../../docs/adr/0003-authenticated-doorbell-media-proxy.md), which covers the authenticated doorbell media proxy and persistent one-time TV pairing. Live LAN and physical-device behavior remain unverified.
 
 ## Start locally
 
