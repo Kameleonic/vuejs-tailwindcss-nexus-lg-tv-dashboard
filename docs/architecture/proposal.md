@@ -1,5 +1,7 @@
 # Nexus TV architecture proposal
 
+> Historical design; see [current progress](../../PROGRESS.md) and the shared [ecosystem plan](../../../dev-swarm-os/docs/ecosystem/README.md) for superseding source observations and target topology.
+
 **Status:** Phase 0 proposal; implementation choices remain open until reviewed.
 
 ## System boundary

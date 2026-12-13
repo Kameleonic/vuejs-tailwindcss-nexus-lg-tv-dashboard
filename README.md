@@ -2,7 +2,7 @@
 
 Local-first media and system dashboard for LG webOS TVs, designed to work on stock devices wherever the platform permits.
 
-**Phase:** 1 — dashboard shell implementation. Dependencies are locked; typecheck, production build, desktop browser inspection, and local IPK packaging pass. The dashboard has also been opened and smoke-checked in the webOS TV 22 simulator. Physical TV and NAS validation remain outstanding. No television or NAS configuration has been changed.
+**Status:** The dashboard and gateway have source implementations; physical TV, NAS and deployed LAN behavior remain unverified. See [progress](PROGRESS.md) for current source observations and historical evidence.
 
 See [the Phase 0 feasibility report](docs/research/phase-0-feasibility.md), [compatibility matrix](COMPATIBILITY.md), [architecture proposal](docs/architecture/proposal.md), [risk register](docs/security/risk-register.md), [roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 
@@ -10,7 +10,7 @@ The proposed [PC game streaming, emulator, and remote desktop plan](docs/researc
 
 ## Proposed deployment shape
 
-The TV is a webOS client. A separate local gateway handles provider integrations, storage access, indexing, downloads, recordings, and external services. The gateway may initially run on the Windows workstation; the DNS-320L remains storage-first until its firmware, CPU architecture, RAM, package availability, and measured capacity are confirmed.
+The TV is a webOS client. A separate local gateway is intended to handle provider integrations, storage access, indexing, downloads, recordings, and external services. Windows is a staging host; the planned independent always-on server is separate from the sleeping main PC. The shared wired loft switch is intended to connect the server and both PCs, while the TV uses Wi-Fi. A Q558 is only a candidate; the DNS-320L remains storage-first until its firmware, CPU architecture, RAM, package availability, and measured capacity are confirmed.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 
 ## Guardrails
 
-- Phase 1 work is confined to the browser/dashboard shell. No TV installation, rooting, firmware change, NAS firmware change, host-network change, or privileged action has been performed.
+- Historical Phase 1 work was confined to the browser/dashboard shell. No TV installation, rooting, firmware change, NAS firmware change, host-network change, or privileged action has been performed.
 - Confirm the TV's **Software Version** and **webOS TV Version** before any compatibility-specific deployment or root research decision.
 - Use legitimate, authorized media sources. Do not bypass authentication, geography, or DRM.
 - Treat TV tuner/root access as experimental; do not make either a dependency of the stock-device product.

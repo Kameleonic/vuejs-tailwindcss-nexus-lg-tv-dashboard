@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap is provisional and follows the Phase 0 evidence. Phase 1 shell development is underway; later phases retain their listed gates.
+This roadmap is provisional. The shell and gateway have evolved beyond the original first slice; see [progress](PROGRESS.md) for current source observations and evidence. The shared [ecosystem roadmap](../dev-swarm-os/docs/ecosystem-roadmap.md) tracks cross-project milestones and the independent server target. Later phases retain their gates.
 
 | Phase | Outcome | Gate |
 | --- | --- | --- |

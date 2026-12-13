@@ -1,5 +1,7 @@
 # NAS integration aligned with DevSwarm
 
+> Historical design; see [current progress](../../PROGRESS.md) and the shared [ecosystem plan](../../../dev-swarm-os/docs/ecosystem/README.md) for superseding source observations and target topology.
+
 Status: planned, 2026-12-06. The direct NAS link and public status page have been verified; share configuration and filesystem access remain unverified.
 
 **Proposed change:** The user is considering an i3-8100/H310M S2H build with 8 GB DDR4 as a complete replacement for the DNS-320L, serving NAS, media server, Nexus gateway and DevSwarm duties. The hardware, OS, storage and network design are not finalized. The existing D-Link remains the current observed device; do not migrate, erase or format its disk without a separately reviewed plan and verified backup.

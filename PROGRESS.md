@@ -1,6 +1,13 @@
 # Project progress
 
-Last updated: 2026-12-06
+## Current source and target — 2026-12-13
+
+Source defaults the gateway to loopback, supports a configured host and forces paired-token authentication on non-loopback binds. Pairing and revocation, library range streams, doorbell controls and a read-only DevSwarm summary adapter exist in source. They do not prove secure LAN operation, live integration, TV compatibility or deployment. The session exposes a direct bridge URL and cold-start ring behavior needs proof. See the shared [ecosystem plan](../dev-swarm-os/docs/ecosystem/README.md).
+
+The planned wired loft switch connects an independent always-on server and both PCs; the TV uses Wi-Fi and the legacy NAS stays on a private isolated path. A Q558 is a candidate only. Windows is staging; household services should work with the main PC asleep. The target and live routes remain unverified.
+
+
+Historical log through 2026-12-06; source review note added 2026-12-13.
 
 ## Overall status
 
@@ -12,7 +19,7 @@ Last updated: 2026-12-06
 
 | Workstream | Status | Findings / blocker | Next action |
 | --- | --- | --- | --- |
-| Repository and workstation | Inspected | Not a Git repository. Node v26.14.0/npm 11.21.3 present. WSL reports `Wsl/E_ACCESSDENIED`; webOS CLI 3.2.6 is installed locally in the repo. The simulator runtime is copied under the ignored workspace tools directory for repeatable CLI launches. `package-lock.json` records resolved dependencies. | Decide Git initialization; use the documented local simulator path. |
+| Repository and workstation | Inspected | At initial inspection no Git repository was reported; current status confirms a Git worktree on master. Node v26.14.0/npm 11.21.3 present. WSL reports `Wsl/E_ACCESSDENIED`; webOS CLI 3.2.6 is installed locally in the repo. The simulator runtime is copied under the ignored workspace tools directory for repeatable CLI launches. `package-lock.json` records resolved dependencies. | Use the existing Git worktree and documented local simulator path. |
 | Dashboard shell | Implemented; typechecked, built, inspected | Vue 3, TypeScript, Vite, Pinia, Vue Router, Tailwind 3.4; mock-only dashboard with sample label, hash routes, keyboard spatial focus. Typecheck/build and 1920×1080 desktop inspection pass. | Continue simulator checks; then obtain firmware confirmation before physical deployment. |
 | Dependency advisories | Reviewed | `npm audit` reports 19 findings (2 critical, 5 high, 12 moderate), including `cross-spawn` and `proxy-addr` in the CLI tree and `minimatch` in `vue-tsc`. No auto-fix applied. CLI is dev-only and not in the TV IPK. | Review/update tool dependencies before production; avoid exposing the CLI's local server to untrusted networks. |
 | webOS 22 app path | IPK packaged; simulator smoke check passed | Chromium 87; CLI is unified `@webos-tools/cli` 3.2.6. TV 22 Windows simulator 1.4.1 runtime is staged under the ignored workspace tools directory. `ares-launch` now returns success; the dashboard renders and simulated remote navigation opens Services. App ID `org.nexustv.dashboard` is provisional. | Continue simulator checks; confirm TV software before any device deployment. |
@@ -30,7 +37,7 @@ Last updated: 2026-12-06
 
 ## Environment observations
 
-- Workspace: `C:\wamp-server\www\lg-tv-nexus-dashboard`; no `.git` directory or existing project files were present at inspection.
+- Workspace: `C:\wamp-server\www\lg-tv-nexus-dashboard`; initial inspection recorded no `.git` directory or existing project files; current Git status confirms a worktree on master.
 - `node --version`: `v26.14.0`; `npm --version`: `11.21.3`.
 - `wsl --status`: denied with `Wsl/E_ACCESSDENIED` (no distro/environment details obtained).
 - `node`, `npm`, `pnpm`, and `git` commands are available. `webos`, `ares-package`, and `ares-install` were not found in PATH.

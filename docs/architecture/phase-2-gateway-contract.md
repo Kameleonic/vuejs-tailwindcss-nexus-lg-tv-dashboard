@@ -1,5 +1,7 @@
 # Phase 2 gateway: first slice
 
+> Historical design; see [current progress](../../PROGRESS.md) and the shared [ecosystem plan](../../../dev-swarm-os/docs/ecosystem/README.md) for superseding source observations and target topology.
+
 Status: first slice implemented and locally smoke-checked; no gateway service has been deployed to a device.
 
 ## Purpose and boundary

@@ -1,5 +1,14 @@
 # Nexus TV repository instructions
 
+## Cross-project controller
+
+- Use the shared [SWARM controller](../dev-swarm-os/SWARM.md), [ecosystem index](../dev-swarm-os/docs/ecosystem/README.md), canonical handover, registry and contracts, and [roadmap](../dev-swarm-os/docs/ecosystem-roadmap.md). Do not copy master records.
+- Present a manifest; assign bounded production and independent review to different owners. The controller verifies handoffs, tracks ECO IDs and records evidence and gaps in the shared handover.
+- From DevSwarm run `node scripts/check-ecosystem.mjs --nexus ../lg-tv-nexus-dashboard` when available. If shared records are unavailable, work locally and report cross-project status as unverified.
+- Preserve security gates. Delivery requires human approval bound to the exact commit and evidence.
+
+## Repository guardrails
+
 - Follow the project mission and safety limits in the project brief. Treat unverified device, firmware, NAS, and network details as assumptions.
 - Do not perform TV rooting, firmware flashing/downgrading, system/partition edits, destructive operations, or thermal/OLED protection changes. Privileged device operations require explicit opt-in and review.
 - Keep the stock webOS app independent of privileged features and optional DevSwarm connectivity.

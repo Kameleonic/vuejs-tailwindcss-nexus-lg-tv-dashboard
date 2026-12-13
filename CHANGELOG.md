@@ -1,5 +1,11 @@
 # Changelog
 
+## Documentation reconciliation — 2026-12-13
+
+- Recorded current source observations, target topology and shared cross-project controller; no live verification or deployment is implied.
+
+
+
 ## Unreleased — Expansion UI batch
 
 - Typecheck, production build and IPK packaging passed. All five routes rendered in the desktop browser at 1920×1080 and 390×844 without horizontal overflow; TV 22 simulator remote selection updated the sample guide. No physical hardware validation is claimed.
