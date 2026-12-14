@@ -1,8 +1,45 @@
 # Changelog
 
+## Unreleased — IPTV guide and manual preview
+
+- Added a PowerShell import for one local M3U/M3U8 playlist and optional XMLTV; metadata-only v1 is the default, with private plaintext provider links in opt-in `-EnablePlayback` v2. [Operator guide](docs/iptv.md)
+- Added in-guide playback, fullscreen, sound controls and retry. hls.js loads on demand. The searchable grid fits all 29 categories without paging. The gateway relays eligible HLS media including standard AES-128 identity streams.
+- DRM, provider credential headers, automatic downloads, logos and multi-provider editing remain unsupported. Physical TV playback is unverified.
+
+## 2026-12-14 · Gaming and PC Desktop preferences
+
+- Choose the first launch button, toggle the setup guide and reset preferences separately for Gaming and PC Desktop. Launches still require a button press.
+- Fixed rain and snow motion in shared headers when reduced motion is enabled.
+- Added diagnostics, PC WebSocket bridge versus native-client feasibility, LG WebRTC partnership restriction, and session-confirmation gates to the research handoff.
+
+## 2026-12-14 · Mission Control
+
+- Open Mission Control from Home to see animated network links, gateway gauges and a rolling download graph. Readings refresh every five seconds and show the last sample time on disconnect.
+
+## 2026-12-14 · Weather and appearance
+
+- Select the header weather to browse seven days and move through hourly temperature and precipitation in six-hour groups.
+- Settings now opens Customisation Studio for six themes, independent wallpapers, Quick Access ordering, motion and idle display preferences.
+- Added weather and daypart effects, a full-screen ambient preview and wake input handling.
+
+## Unreleased — Home V2 styling across screens
+
+- Restyled Library, Live TV, Gaming, Desktop, Front Door, Settings, and Pair TV with a shared skyline header, weather and clock, and screen-specific panels and controls.
+- Desktop browser checks covered all seven at 1280×720. No active animation was observed at 1920×1080 with reduced motion enabled. Library arrow selection and Enter for details passed, as did Live TV arrow focus.
+
+## Unreleased — Home, weather and Music V1
+
+- Redesigned Home with a local-time greeting, featured media, quick access, and a labelled sample viewing row. Live gateway services, activity, and doorbell controls remain available.
+- Added local time and optional weather to Home and Music. Settings saves a gateway-validated UK town on the device and can reset to the gateway default.
+- Added an aurora Music screen with a visualiser for locally selected audio and a separate Spotify app handoff on webOS.
+- Desktop browser smoke check covered Home at 1280×720, the Music aurora, and Back navigation. Physical TV behavior and Spotify launch remain unverified.
+
 ## Documentation reconciliation — 2026-12-13
 
 - Recorded current source observations, target topology and shared cross-project controller; no live verification or deployment is implied.
+- Added [ADR 0003](docs/adr/0003-authenticated-doorbell-media-proxy.md): authenticated short-lived doorbell media proxy and persistent one-time TV pairing (no PIN per stream). It supersedes the loopback-only first-slice ADR for LAN access.
+- Reconciled gateway README, progress decisions, LAN design status and the stale config comment with current source: configurable host with fail-closed paired-token auth, CORS, revocable token hashes, adapters, media library and doorbell controls.
+- Documentation/source-only change; no LAN exposure, TLS, ECO-20 boundary review, physical TV reachability or webOS decoding is claimed.
 
 
 

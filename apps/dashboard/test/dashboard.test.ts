@@ -585,3 +585,92 @@ describe('power-cycle pairing persistence and auto-reconnect state transitions',
     assert.equal(dashboard.dataSource, 'live');
   });
 });
+
+describe('persistent pairing and proxied doorbell feed', () => {
+  async function pairTestTv(pin = '123456', token = 'paired-tv-token') {
+    const auth = useGatewayAuthStore();
+    const ok = await auth.pairWithPin(
+      { gatewayUrl: 'http://192.168.99.10:8787', pin, deviceName: 'LG webOS TV 24' },
+      async () =>
+        new Response(
+          JSON.stringify({ deviceId: 'tv-proxy01', token, deviceName: 'LG webOS TV 24', pairedAt: '2026-12-13T00:00:00Z' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    assert.equal(ok.ok, true);
+    return { auth, token };
+  }
+
+  it('starts a stream with the stored token, never re-pairs, and resolves the opaque feed URL', async () => {
+    setActivePinia(createPinia());
+    const { auth, token } = await pairTestTv();
+    const store = useDoorbellStore();
+    const requested: string[] = [];
+    const expiresAt = new Date(Date.now() + 90_000).toISOString();
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.endsWith('/api/v1/doorbell/stream/start')) {
+        assert.equal((init?.headers as Record<string, string>)?.Authorization, `Bearer ${token}`);
+        return new Response(
+          JSON.stringify({
+            sessionId: 'c31-feed01',
+            state: 'live',
+            streamUrl: '/api/v1/doorbell/feed/c31-feed01',
+            protocol: 'mse-mp4',
+            expiresAt,
+            remainingSeconds: 90,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/v1/doorbell/stream/stop')) {
+        return new Response(JSON.stringify({ stopped: true, state: 'sleeping' }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    const session = await store.startLive(fakeFetch);
+    assert.equal(session?.protocol, 'mse-mp4');
+    assert.equal(requested.some((url) => url.includes('/pair/claim') || url.includes('/pair/start')), false);
+    assert.equal(
+      auth.withAuthToken(session!.streamUrl),
+      `http://192.168.99.10:8787/api/v1/doorbell/feed/c31-feed01?token=${token}`,
+    );
+    assert.equal(session!.streamUrl.includes('127.0.0.1:1984'), false);
+
+    assert.equal(await store.stopLive(fakeFetch), true);
+    assert.equal(auth.authState, 'ready');
+    assert.equal(auth.deviceToken, token);
+    store.disconnectEvents();
+  });
+
+  it('classifies a real 401 as revoked and a network drop as offline, preserving the token', async () => {
+    setActivePinia(createPinia());
+    const { auth, token } = await pairTestTv();
+    const store = useDoorbellStore();
+    store.classifyAuthStatus(async () => new Response('{"error":"unauthorized"}', { status: 401 }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(auth.authState, 'revoked');
+    assert.equal(auth.deviceToken, token);
+
+    store.classifyAuthStatus(async () => {
+      throw new TypeError('fetch failed');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(auth.authState, 'offline');
+    assert.equal(auth.deviceToken, token);
+    store.disconnectEvents();
+  });
+
+  it('marks revoked on a 401 during stream start without clearing pairing', async () => {
+    setActivePinia(createPinia());
+    const { auth, token } = await pairTestTv();
+    const store = useDoorbellStore();
+    const session = await store.startLive(async () => new Response('{"error":"unauthorized"}', { status: 401 }));
+    assert.equal(session, null);
+    assert.equal(auth.authState, 'revoked');
+    assert.equal(auth.deviceToken, token);
+    store.disconnectEvents();
+  });
+});

@@ -7,6 +7,14 @@ dist-ipk/
 !.env.example
 *.log
 *.ipk
+# Local IPTV provider files can contain personalised stream credentials.
+*.m3u
+*.m3u8
+*.xmltv
+*.xmltv.gz
+guide*.xml
+guide*.xml.gz
+iptv.json
 /.webos-user-data/
 /tools/webos-tv-22-simulator/
 /.playwright-mcp/

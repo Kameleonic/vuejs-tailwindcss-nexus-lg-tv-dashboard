@@ -1,5 +1,13 @@
 # Compatibility and capability matrix
 
+Desktop Chromium preview and fullscreen were verified on 2026-12-14. No physical TV playback result is claimed. See [IPTV setup](docs/iptv.md).
+
+Mission Control was tested with a Windows gateway and desktop browser on 2026-12-14. Rates use Windows netstat or Linux /proc/net/dev and require two samples. Linux, simulator and TV behaviour remain unverified. Storage measures the gateway working volume.
+
+Weather Centre, animated skies, Studio and idle display were exercised in a desktop browser on 2026-12-14. Preferences use local browser storage. The idle display operates inside Nexus and leaves system power and OLED protection settings unchanged. No simulator or physical TV results for this update.
+
+Gaming and PC Desktop preferences were exercised in a desktop browser on 2026-12-14. They require writable local storage to persist. Both modes still use manual launch actions. C2 playback and session continuity remain unverified. See the [research handover](docs/research/game-streaming-and-emulation.md).
+
 Status is based on sources available on 2026-12-05. On 2026-12-06 the user reported TV Software Version `23.25.55`, and on 2026-12-12 confirmed **webOS TV 24** (LG web engine baseline: **Chromium 108**). Vite production builds continue to target `chrome87` (webOS TV 22 floor) for broad backward compatibility across webOS 22–24. “Documented” does not mean physically tested on this unit.
 
 | Capability | Stock webOS TV 22 | Developer Mode | Root / HBC | External host or hardware | Current assessment |
@@ -7,9 +15,9 @@ Status is based on sources available on 2026-12-05. On 2026-12-06 the user repor
 | Vue/TypeScript ten-foot UI | Yes, packaged web app; compile for Chromium 87 | Install/debug IPK | Not required | Simulator on PC | Feasible, simulator and device validation required |
 | Remote key navigation | Standard app input plus supported webOS APIs | Test on real device | Not required | Simulator includes remote control | Feasible; test Magic Remote and key behavior on TV |
 | Dashboard/gateway API | Yes, network calls from app; protect credentials at gateway | Convenient LAN testing | Not required | Gateway must run elsewhere | Feasible subject to auth/CORS/TLS/network validation |
-| IPTV HTTP/HLS playback | Supported formats/protocols only | Device testing | Not required | Gateway can normalize only where authorized | Feasible per-stream; LG documents HLS caveats and unsupported tags |
-| DRM subscription streams | Platform DRM may exist; app/provider license integration required | Testing may require credentials | Does not bypass rights or DRM | Provider authorization required | Conditional; simulator cannot test DRM |
-| M3U/XMLTV parsing, favorites, filters | App and/or gateway | Same | Not required | Gateway can refresh and normalize feeds | Feasible for authorized input |
+| IPTV HTTP/HLS playback | hls.js and Media Source Extensions, manual preview and fullscreen | Device validation outstanding | Not required | Public IPv4 HLS, opt-in private v2 import. Clear TS/fMP4/ADTS or standard AES-128 identity streams | Desktop browser tested. See [operator guide](docs/iptv.md) |
+| DRM subscription streams | No DRM playback support | Not applicable | Not required | Provider authorization required | Unsupported |
+| Local IPTV guide and favourites | Dashboard displays listings from the gateway. Favourites use device-local storage | Same dashboard | Not required | PowerShell 7 imports one local M3U/M3U8 playlist and optional XMLTV; default v1 omits stream links | Guide and manual preview implemented; automatic downloads, logo fetching, and multi-provider editing remain unsupported. [Operator guide](docs/iptv.md) |
 | SMB/NFS browsing | Browser cannot directly mount SMB/NFS | Same | Root does not make a secure client mount a baseline | Gateway/indexer can access mounted share; TV consumes API/HTTP media | Feasible through adapter; NAS protocol/credentials to be verified |
 | Media indexing/artwork/history | UI/API support | Same | Not required | Gateway storage/indexer | Feasible; avoid heavyweight transcoding/indexing on NAS |
 | Transmission management | TV is a client only | Same | Not required | Transmission daemon on supported host | Feasible; RPC must stay LAN-only/authenticated |
@@ -21,11 +29,18 @@ Status is based on sources available on 2026-12-05. On 2026-12-06 the user repor
 | CPU/memory/temp/process diagnostics | Some documented system/device information only | More device information via CLI during session | Broad system visibility may need root | Gateway host/NAS metrics | Capability-dependent; no complete stock TV metrics promise |
 | Telemetry/privacy optimization | Router/DNS-level controls are possible outside TV | No general service-stop ability | Likely privileged and firmware-specific | Router/firewall is safer alternative | Use read-only network baseline first; reversible profiles only |
 | Picture pipeline / α9 controls | LG settings APIs are limited; arbitrary ISP/DNN access not established | No assumption of privileged ISP access | Root does not guarantee hardware control | RTX workstation can process source before TV | Native changes experimental; external processing optional and latency/power unmeasured |
-| PC game streaming | Browser app cannot itself implement Moonlight GameStream raw TCP/UDP transport | Community Moonlight TV native IPK can be installed temporarily; device-specific stability/input/decoder needs testing | HBC may offer persistence only if exact root route is verified and approved | Sunshine on PC + Moonlight client; HDMI client is fallback | Feasible as a PC-hosted stream; start 1080p60 SDR and measure on C2 |
-| PC remote desktop + keyboard/mouse | Full desktop is not embedded in Nexus browser; launch/use native Moonlight session | C2/webOS may pair supported Bluetooth input devices; Moonlight forwarding and pointer behavior need exact-device test | Not required | Sunshine desktop session; pair input directly to PC or HDMI Moonlight client for best desktop controls | Feasible with fallback; TV-side input may intercept system keys or have pointer quirks |
+| PC game streaming | Original baseline: browser app lacks Moonlight's raw TCP/UDP transport; LG forum says WebRTC is limited to contracted partner apps | Community clients and Moonlight Web Stream require separate source, packaging and exact-device review; no install or streaming check claimed | Not in Phase 1 | Sunshine/bridge/native client feasibility remains open; HDMI client is an option | Research only; [LG partnership response](https://forum.webostv.developer.lge.com/t/inquiry-regarding-webrtc-support-on-webos-tv/28059) · [Moonlight Web Stream alternative](https://github.com/MrCreativ3001/moonlight-web-stream) |
+| PC remote desktop + keyboard/mouse | Original baseline kept desktop pixels outside Nexus pending transport review | Supported Bluetooth peripherals and remote input behavior need exact-device checks | Not in Phase 1 | Separate Sunshine desktop session; PC-paired or HDMI-client input are options to evaluate | Plan only; no embedded client or desktop session verified |
 | PS2 / other emulator games | Do not run emulator on TV | TV remains a stream client | Not required | Run PCSX2/Dolphin/etc. on workstation; active game image on local SSD, NAS as archive/backup | Strong candidate; compatibility/performance is title-specific |
 | Switch emulation | Not a TV workload | TV remains a stream client | Not required | Experimental PC-hosted adapter only after current project/license/security review | No emulator selected; ecosystem/compatibility is volatile; no games, keys, or firmware distributed |
 | App distribution | LG Content Store after Seller Lounge QA/approval | Temporary sideload for development | Homebrew Channel is community route if compatible root exists | — | Store is possible but uncertain; Dev Mode not persistent |
+
+## Home, weather and Music V1
+
+- Desktop browser checks covered Home at 1280×720, Music aurora rendering, and Back navigation. Simulator behavior and physical TV input remain unverified for this slice.
+- Clock and date follow the client device. Weather requires a reachable gateway and a configured default or a validated UK town. Live weather on the physical TV remains unverified.
+- The Music visualiser responds to locally selected audio that the browser can decode. File selection, decoding, and audio analysis on the target webOS TV 24 firmware remain unverified.
+- Spotify handoff uses LG's documented Application Manager launch method and the community-reported `spotify-beehive` ID. App installation, availability, and launch on the target webOS TV 24 firmware remain unverified. [LG Application Manager](https://webostv.developer.lge.com/develop/references/application-manager) · [Community app ID list](https://github.com/griches/lgtvremote-cli#supported-app-shortcuts)
 
 ## Platform facts and gates
 

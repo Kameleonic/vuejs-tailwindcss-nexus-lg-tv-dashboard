@@ -1,5 +1,47 @@
 # Project progress
 
+## 2026-12-14 · IPTV phase 2 playback
+
+Read [ADR 0008](docs/adr/0008-iptv-playback.md) and [IPTV setup](docs/iptv.md) before changing the importer or relay. The current private v2 import exposes 2,537 HLS candidates among 2,935 channels. At import, 367 also had guide listings. Counts describe metadata only.
+
+Desktop Chromium decoded video from 24 Hour Free Movies, 50 Cent Action and 70s Cinema. Verified channel switching, decoded audio bytes and mute state, fullscreen at 1280×720 and 1920×1080, Back and focus return, automatic overlay hiding and Retry after an intercepted 404. The 30 category choices fit at 720p with and without preview. Closed playback after checks.
+
+Typecheck, build, 66 gateway tests, 36 dashboard tests and ecosystem checks passed. Vite flagged the on-demand hls.js chunk at 600 kB (187 kB gzip). No simulator or physical TV playback evidence. Check packaged playback, sound and remote controls next. Provider management and automatic refresh remain separate work.
+
+## 2026-12-14 · Local IPTV channel guide
+
+Start with the [operator guide](docs/iptv.md) and [ADR 0007](docs/adr/0007-iptv-guide.md). One local playlist and its optional XMLTV snapshot feed Live TV → Channel guide. Settings → IPTV providers shows coverage and reloads gateway metadata. No stream or logo requests are made.
+
+The Windows import accepted 2,935 HTTP(S) entries and skipped one SRT entry. The 113 raw group labels resolve to 29 individual categories. XMLTV matched 22,283 programmes across 410 channels. The last listing ended in the imported schedule at 23:30 UK time on 19 December 2026. Reimport an updated guide for later dates. A guide match says nothing about playback availability.
+
+Desktop browser evidence includes 1280×720 and 1920×1080 layouts, BBC One search, keyboard favourite and reload, Movies filtering, With guide, pagination, a simulated 503 and recovery after reload. Typecheck, build, 57 gateway tests including a PowerShell import and 36 dashboard tests passed. No simulator, physical TV or playback tests. Next investigate safe authorised playback and provider administration independently.
+
+## 2026-12-14 · Gaming and PC Desktop preferences
+
+Phase 1 is implemented. See the [agent handover and next steps](docs/research/game-streaming-and-emulation.md) and [ADR 0006](docs/adr/0006-pc-preferences.md). The next phase is read-only capability diagnostics. Embedded playback, host selection and session management remain open.
+
+Desktop browser replay at 1280×720: choose HDMI 1 for Gaming, hide its guide and reload. Gaming showed HDMI 1 first without steps. Desktop retained Moonlight and its guide. Select HDMI 2 for Desktop, reset Gaming and verify Desktop keeps HDMI 2. Both modes were reset after the check. Arrow keys and Enter reached Gaming settings and Escape focused the Settings rail. At 1920×1080 Desktop settings fit the viewport and reduced motion stopped the rain animation.
+
+Typecheck, production build, 52 gateway tests, 36 dashboard tests and ecosystem checks passed. Independent source review found no blocker. No simulator or physical TV run, app launch, input switching or streaming test for this phase.
+
+## 2026-12-14 · Mission Control
+
+Desktop browser checks at 1280×720 and 1920×1080 covered the Windows gateway, blocked metrics request, automatic stale recovery, reduced motion and Escape to Home. The gateway and dashboard suites passed 52 and 33 tests respectively. DevSwarm was unconfigured. Backup, physical topology and TV performance remain unverified.
+
+## 2026-12-14 · Weather Centre and Studio
+
+Desktop preview verified a live seven-day response with 168 hourly values, day selection, hourly paging, failure messaging with a blocked request, and recovery after reload. Studio changed Home to Tokyo Midnight and restored Neon Horizon. A one-minute idle test and manual preview both woke on Enter with focus restored. The preview was returned to five minutes. Home had no active animations under emulated reduced motion. Physical TV rendering, wake behaviour, frame timing and package size acceptance remain open.
+
+## Home V2 styling across screens
+
+Library, Live TV, Gaming, Desktop, Front Door, Settings, and Pair TV now use the shared skyline header and Home V2 styling. All seven rendered in the desktop browser at 1280×720. At 1920×1080 with reduced motion enabled, no active animation was observed. Arrow keys changed the Library selection, Enter opened details, and arrow focus worked on Live TV. Physical TV behavior, native app and input actions, and live playback remain unverified in this pass.
+
+## Home, weather and Music V1
+
+Home and Music share a local clock and gateway weather display. Settings validates and saves an optional UK town on the device. The Music visualiser responds to a selected local audio file. Spotify uses a separate native app handoff. See [ADR 0004](docs/adr/0004-home-weather-music.md).
+
+Desktop browser checks covered Home at 1280×720, rendering the Music aurora, and returning Home with Back. Settings saved a UK town and live weather appeared on Home and Music through the loopback gateway. This slice has no simulator or physical TV evidence. Native Spotify launch, local file selection and playback on webOS, and live weather through the deployed gateway are open checks.
+
 ## Current source and target — 2026-12-13
 
 Source defaults the gateway to loopback, supports a configured host and forces paired-token authentication on non-loopback binds. Pairing and revocation, library range streams, doorbell controls and a read-only DevSwarm summary adapter exist in source. They do not prove secure LAN operation, live integration, TV compatibility or deployment. The session exposes a direct bridge URL and cold-start ring behavior needs proof. See the shared [ecosystem plan](../dev-swarm-os/docs/ecosystem/README.md).
@@ -25,7 +67,7 @@ Historical log through 2026-12-06; source review note added 2026-12-13.
 | webOS 22 app path | IPK packaged; simulator smoke check passed | Chromium 87; CLI is unified `@webos-tools/cli` 3.2.6. TV 22 Windows simulator 1.4.1 runtime is staged under the ignored workspace tools directory. `ares-launch` now returns success; the dashboard renders and simulated remote navigation opens Services. App ID `org.nexustv.dashboard` is provisional. | Continue simulator checks; confirm TV software before any device deployment. |
 | Rooting and privileged features | Researched | RootMyTV does not support launch webOS 22/23 sets; newer community research exists but exact firmware applicability is unknown. | Keep root out of baseline; only reconsider after exact version, source review, recovery analysis, and explicit approval. |
 | DNS-320L / Alt-F | Direct link reachable; read-only status inspected | User configured new PC Ethernet `192.168.99.2/24` in ActiveStore; NAS status at `192.168.99.1` identifies Alt-F 1.0 and DNS-320L-Ax, with 256 MB memory. The page reports a 320.1 GB disk, ext4 filesystem 292.8 GB with 281.5 GB available, and disk health passed. After the user corrected the clock, the status page showed the current date; the earlier unsaved-settings warning was absent on recheck. HTTP and SMB ports reachable; unauthenticated share listing returned access denied. | Establish authorized share access without transmitting credentials in chat. Do not format or initialize disk. |
-| IPTV / playback | Researched | LG documents HTTP(S)/HLS and platform DRM, with per-stream limitations; no country provider integration is yet rights/API-cleared. | Define provider SDK around authorized user-configured sources; test exact protocols/codecs and each integration's terms. |
+| IPTV / playback | Desktop playback verified | One optional private v2 import, XMLTV matching, device-local favourites, HLS preview and fullscreen. | Verify C2 playback and remote controls. Keep multiple providers separately scoped. |
 | Recording / tuner | Researched | TVHeadend supports external DVB/IP sources and multi-host topology; native LG tuner extraction is unverified. | Prefer external tuner on capable Linux host; confirm tuner, mux concurrency, EPG and storage behavior. |
 | Privacy / picture processing | Researched | Network filtering is a safer first route; α9 internals and proprietary controls are undocumented; RTX VSR is plausible on workstation. | Start with passive network baseline; no service changes or enhancement claims until measured. |
 | Open-source project/license review | Initial inventory | LG SDK, Alt-F, TVHeadend, Transmission, RootMyTV, Homebrew Channel reviewed at project level; HBC is MIT. | Review licenses/maintenance for any specifically selected code/dependency before reuse or distribution. |
@@ -65,7 +107,7 @@ Historical log through 2026-12-06; source review note added 2026-12-13.
 - Proposed Gaming module keeps Sunshine and all games/emulators on the PC; the TV is a Moonlight client and the NAS stores archive/backup copies. Switch emulation remains experimental and no emulator is selected.
 - Proposed PC Desktop mode is a fixed Sunshine/Moonlight desktop handoff. Input may pair to the C2, PC, or HDMI client; no generic remote-shell endpoint is planned.
 - Native tuner/root operations are optional experiments and cannot block the stock app.
-- Phase 2 gateway first slice binds to `127.0.0.1` only, serves mock status only, and sends no CORS headers. LAN access requires a superseding ADR; see [loopback first-slice ADR](docs/adr/gateway-loopback-first-slice.md).
+- Phase 2 gateway first slice bound to `127.0.0.1` only, served mock status only, and sent no CORS headers. [ADR 0003](docs/adr/0003-authenticated-doorbell-media-proxy.md) (2026-12-13) supersedes the [loopback first-slice ADR](docs/adr/gateway-loopback-first-slice.md) for LAN access: fail-closed paired-token auth on non-loopback binds, a short-lived authenticated doorbell media proxy, and persistent one-time TV pairing with no PIN per stream. LAN exposure still requires ECO-20 boundary, TLS/trust and origin evidence; physical TV reachability and webOS decoding remain unverified.
 
 ## Phase 0 review gate
 

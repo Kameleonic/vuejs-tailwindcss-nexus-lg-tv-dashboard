@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDoorbellStore } from '../stores/doorbell'
+import { playFmp4Feed } from '../media/fmp4-mse'
+import { useGatewayAuthStore } from '../stores/gatewayAuth'
+import ScreenHeader from '../components/ScreenHeader.vue'
+import HomeIcon from '../components/HomeIcon.vue'
+import './utility-screens.css'
 
 const doorbell = useDoorbellStore()
+const auth = useGatewayAuthStore()
 const route = useRoute()
 const router = useRouter()
 const startButton = ref<HTMLButtonElement>()
@@ -75,20 +81,63 @@ const stateLabel = computed(() => {
   }
 })
 
+// Resolve the gateway-relative opaque feed path against the paired gateway base URL,
+// and append the paired token because a <video src> cannot send an Authorization header.
+const videoEl = ref<HTMLVideoElement | null>(null)
+const failureReason = ref('')
+let feedAbort: AbortController | null = null
+
+function stopFeed() {
+  feedAbort?.abort()
+  feedAbort = null
+}
+
+const streamSrc = computed(() => {
+  const session = doorbell.status.session
+  if (!session?.streamUrl || !auth.isPaired || !/^https?:\/\//i.test(auth.gatewayBaseUrl)) return ''
+  return auth.withAuthToken(session.streamUrl)
+})
+
 const isRealVideoStream = computed(() => {
   const session = doorbell.status.session
-  if (!session?.streamUrl) return false
-  return (
-    session.protocol === 'mse-mp4' ||
-    /^https?:\/\//i.test(session.streamUrl) ||
-    /\.(mp4|m3u8)(\?|$)/i.test(session.streamUrl)
-  )
+  return Boolean(session?.streamUrl && streamSrc.value && session.protocol === 'mse-mp4')
+})
+
+// Loading and error layers track the first frame of each stream, not the whole session.
+const videoPlaying = ref(false)
+const videoFailed = ref(false)
+watch(streamSrc, () => {
+  videoPlaying.value = false
+  videoFailed.value = false
+  failureReason.value = ''
+})
+
+// Feed the stream through MSE on every new session (and when the video element appears).
+watch([streamSrc, videoEl], ([url, el]) => {
+  stopFeed()
+  if (!url || !el) return
+  const controller = new AbortController()
+  feedAbort = controller
+  void playFmp4Feed(el, url, {
+    signal: controller.signal,
+    onError: (reason) => {
+      console.warn('[doorbell] MSE feed failed:', reason)
+      failureReason.value = reason
+      videoFailed.value = true
+    },
+  })
 })
 
 function onBeforeUnload() {
   if (!doorbell.isLive && !doorbell.isWaking) return
-  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-    navigator.sendBeacon('/api/v1/doorbell/stream/stop')
+  try {
+    void fetch(auth.apiUrl('/api/v1/doorbell/stream/stop'), {
+      method: 'POST',
+      headers: auth.authHeaders(),
+      keepalive: true,
+    })
+  } catch {
+    // Best-effort only; the gateway TTL is the backstop.
   }
 }
 
@@ -107,11 +156,12 @@ onMounted(async () => {
     await doorbell.startLive()
     void router.replace({ path: '/doorbell' })
   }
-  startButton.value?.focus()
+  startButton.value?.focus({ preventScroll: true })
   void doorbell.loadHistory()
 })
 
 onBeforeUnmount(() => {
+  stopFeed()
   window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('keydown', onBackKey, true)
   if (doorbell.isLive || doorbell.isWaking) {
@@ -121,15 +171,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="dashboard" aria-labelledby="doorbell-title">
-    <header class="dashboard-header">
-      <h1 id="doorbell-title" tabindex="-1">Front Door</h1>
-      <div class="header-actions">
+  <main class="dashboard nexus-screen nexus-front-door" aria-labelledby="doorbell-title">
+    <ScreenHeader title="Front Door" icon="doorbell" title-id="doorbell-title" />
+    <div class="front-door-status">
+        <HomeIcon name="doorbell" />
         <span class="simulator-label" :data-mode="doorbell.isLive ? 'live' : 'sample'">
           {{ doorbell.status.model }} · {{ stateLabel }}
         </span>
-      </div>
-    </header>
+    </div>
 
     <section class="doorbell-stage" aria-label="Doorbell camera view">
       <div v-if="doorbell.isWaking" class="doorbell-stage-inner" role="status">
@@ -138,19 +187,37 @@ onBeforeUnmount(() => {
         <p class="doorbell-stage-note">Establishing bounded local stream session.</p>
       </div>
 
-      <div v-else-if="doorbell.isLive && doorbell.status.session" class="doorbell-stage-inner doorbell-live-feed">
+      <div
+        v-else-if="doorbell.isLive && doorbell.status.session"
+        class="doorbell-stage-inner doorbell-live-feed"
+        :class="{ 'has-video': isRealVideoStream }"
+      >
         <div class="doorbell-live-bar">
-          <span class="live-dot">● LIVE</span>
+          <span class="live-dot">LIVE</span>
           <span class="countdown-pill">Auto-stop in {{ formattedCountdown }}</span>
         </div>
-        <video
-          v-if="isRealVideoStream"
-          :src="doorbell.status.session.streamUrl"
-          class="doorbell-video"
-          autoplay
-          playsinline
-          controls
-        />
+        <div v-if="isRealVideoStream" class="doorbell-camera">
+          <video
+            ref="videoEl"
+            autoplay
+            muted
+            playsinline
+            controls
+            controlslist="nodownload noplaybackrate"
+            disablepictureinpicture
+            aria-label="Front Door live video"
+            @playing="videoPlaying = true"
+            @error="videoFailed = true"
+          />
+          <div v-if="!videoPlaying && !videoFailed" class="doorbell-camera-layer" role="status">
+            <span class="doorbell-spinner" aria-hidden="true" />
+            <span>Connecting to Front Door…</span>
+          </div>
+          <div v-if="videoFailed" class="doorbell-camera-layer is-error" role="alert">
+            <span>The stream stopped before a picture arrived. Check the bridge and try again.</span>
+            <small v-if="failureReason" class="doorbell-failure-reason">Reason: {{ failureReason }}</small>
+          </div>
+        </div>
         <template v-else>
           <p class="doorbell-stage-title">Front Door · Mock Live Stage</p>
           <p class="doorbell-stage-note">
@@ -162,7 +229,8 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <div v-else class="doorbell-stage-inner">
+      <div v-else class="doorbell-stage-inner doorbell-thumb">
+        <HomeIcon name="doorbell" class="doorbell-idle-icon" />
         <p class="section-label">{{ doorbell.status.mode === 'mock' ? 'Mock provider ready' : 'Eufy provider' }}</p>
         <p class="doorbell-stage-title">
           {{ doorbell.status.state === 'offline' ? 'Gateway offline' : 'Camera sleeping' }}
@@ -212,7 +280,7 @@ onBeforeUnmount(() => {
 
     <section class="doorbell-history" aria-labelledby="doorbell-history-title">
       <header class="doorbell-history-head">
-        <h2 id="doorbell-history-title">Event History</h2>
+        <h2 id="doorbell-history-title"><HomeIcon name="activity" /> Event History</h2>
         <div class="history-range" role="group" aria-label="History range">
           <button
             v-for="option in historyRanges"

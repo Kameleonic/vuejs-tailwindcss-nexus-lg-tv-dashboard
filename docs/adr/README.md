@@ -2,3 +2,15 @@
 
 ADRs record accepted, significant architecture choices and their context. Proposed decisions remain proposals until reviewed and accepted. Do not treat Phase 0 recommendations as irreversible commitments.
 
+## Index
+
+- [0001: TV client and local gateway](0001-tv-client-and-local-gateway.md)
+- [0002: Chromium 87 CSS and packaged routing](0002-chromium-87-css-and-packaged-routing.md)
+- [Gateway loopback-only first slice](gateway-loopback-first-slice.md) — superseded for LAN access by 0003
+- [0003: Authenticated short-lived doorbell media proxy and persistent TV pairing](0003-authenticated-doorbell-media-proxy.md)
+- [0004: Home, weather and Music V1](0004-home-weather-music.md)
+- [0005: Local appearance and optional forecast](0005-weather-and-appearance.md)
+- [0006: Independent Gaming and PC Desktop preferences](0006-pc-preferences.md)
+- [0007: Local IPTV metadata import](0007-iptv-guide.md)
+- [0008: Opt-in IPTV playback](0008-iptv-playback.md)
+

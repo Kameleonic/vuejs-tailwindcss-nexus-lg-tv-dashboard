@@ -14,8 +14,56 @@ This roadmap is provisional. The shell and gateway have evolved beyond the origi
 | 7. Picture enhancement | Native control research and external GPU prototype | Repeatable quality/latency/power measurements; optional only |
 | 8. Integrations | Home Assistant, WoL, optional DevSwarm | Least-privilege tokens; Nexus remains operational without DevSwarm |
 | 9. Production | Security, accessibility, performance and compatibility evidence; releases/docs | Physical-device validation, legal review, license selected, recovery/update story |
-| 3B. Gaming module (proposed) | PC game streaming and a PC-hosted emulator catalogue, with PC-local active images and NAS library/backup | Test Moonlight TV on the actual C2 or use an HDMI client; prove controller/latency/audio; review per-emulator licensing, rights and title compatibility. No ROM distribution or TV/NAS-side emulation. |
-| 3C. PC desktop mode (proposed) | Full PC desktop streaming from Sunshine through Moonlight, with keyboard/mouse input | Test Bluetooth/USB peripherals on the C2; confirm pointer accuracy, system-key forwarding and session locking. Prefer PC-paired input or an HDMI client if TV input is incomplete. |
+| 3B. Gaming module (proposed) | PC-hosted game/emulator catalogue and separate confirmed gaming session | After Phase 1 controls, validate the selected transport, controller, decoder, latency, audio, rights and title support. No ROM distribution or TV/NAS-side emulation. |
+| 3C. PC desktop mode (proposed) | Separate PC desktop session with keyboard/mouse input | After Phase 1 controls, assess bridge/native feasibility, input handling and session locking. Keep gaming and desktop separate and require confirmation before replacing an active session. |
+
+## Phase 3 · Settings → IPTV Providers
+
+- **Guide, preview and fullscreen implemented.** A private `-EnablePlayback` import enables manual HLS playback. Categories use a single searchable grid. See the [operator guide](docs/iptv.md).
+- **Remaining work** includes physical TV playback, multiple providers, scheduled refresh, logo fetching and provider editing. DRM and provider-specific credential headers remain unsupported.
+
+## Phases 3B and 3C · Gaming and PC Desktop
+
+1. **Local controls · implemented.** `/settings/gaming` and `/settings/desktop` store the first launch button and guide visibility independently. Each has its own reset. Launches remain manual.
+
+2. **Diagnostics · next.** Check decoder, audio and input capabilities in the packaged app on the C2.
+3. **Playback experiment.** Compare a LAN WebSocket bridge with native playback. Measure latency, dropped frames and audio sync before choosing a transport.
+4. **Separate management.** Give each mode independent hosts and presets. Gaming owns game selection and controllers. PC Desktop owns keyboard, mouse and scaling. Confirm before replacing any active session.
+
+See the [agent handover](docs/research/game-streaming-and-emulation.md) for source files and test gates.
+
+## Retro-futurist dashboard releases
+
+These proposed releases group design work across the phases above. Mockups illustrate sample states. Keep a visible sample label on simulated content and distinguish stale, offline and unknown data from live results.
+
+### V1 · Home, weather and ambient mode
+
+- [Home](docs/mockups/home-v2.png) pairs a dark panoramic background with white typography, teal focus, blue depth and selective magenta accents. Use custom SVG icons with text labels and a local fallback when artwork is unavailable.
+- Verify spatial focus, Enter and Back, focus restoration, couch-distance readability and reduced motion. Test the packaged Chromium 87 build separately from the desktop preview and record physical TV evidence separately. Preserve stock OLED protections.
+
+- Match the greeting, date, clock and wallpaper to time of day and weather. Animate planetary rings, stars, passing aircraft and reflections with subtle optional parallax.
+- Add Continue Watching with progress, resume and next episode, plus Recently Added. Gate real playback and history on authorized media sources and phase 3 tests.
+- Add notification history, priority levels and Do Not Disturb for doorbell, media, weather, server, DevSwarm, gaming and calendar events.
+- [Ambient](docs/mockups/ambient.png) starts after inactivity. Shift artwork, opt-in photos, clock, weather, music and events periodically. Hide private details by default and restore prior focus on remote input.
+- [Weather](docs/mockups/weather.png) starts with fixtures. For live Open-Meteo forecasts use an opt-in configurable coarse location, a 15-minute gateway cache, validated responses, timestamps and stale/offline fallback. Keep provider keys on the gateway and review LAN access under ECO-20.
+
+### V1.1 · Connected views and personalization
+
+- Expand weather to hourly and weekly forecasts, rain, alerts, wind, UV, air quality, moon phase, sunrise and sunset. Verify source coverage and show unavailable fields honestly.
+- [Front Door](docs/mockups/front-door.png) adds an in-app picture-in-picture preview, expand, dismiss, timeout and battery status when available. Require ECO-05 fixtures, ECO-20 boundaries and ECO-30 authorization and stream tests. Limit alerts to the active app and keep private imagery out of Ambient.
+- [Mission Control](docs/mockups/mission.png) desktop preview includes animated links and live gateway metrics. Verify optional read-only summaries under ECO-05, ECO-20 and ECO-40, backup status and TV rendering next. Exclude client content, credentials and camera data. Home must work independently.
+- Show read-only network, storage, backup and temperature telemetry where verified under ECO-45. Add a mini player with an optional visualiser and colours drawn from artwork.
+- [Studio](docs/mockups/studio.png) previews Neon Horizon, Tokyo Midnight, Arctic Pulse, Solar Flare, Synthwave and Obsidian. Let users reorder tiles, pin favourites, hide sections and change wallpaper, motion, clock and sounds with a reset option.
+
+### V2 · Household features
+
+- Separate profiles, viewing history and favourites. Make calendar access and smart home integrations opt-in with per-profile visibility and ECO-55 review.
+
+### Polish across releases
+
+- Refine startup and focus transitions, animated counters and clock digits, remote hints, long-press pinning with a menu alternative, connectivity indicators, loading skeletons, optional night dimming, full-screen artwork and Easter eggs.
+
+See the [shared milestones](../dev-swarm-os/docs/ecosystem-roadmap.md) for ECO-45 server and media gates, ECO-50 resilience and ECO-60 human approval against the exact commit and evidence.
 
 ## Proposed first implementation slice
 

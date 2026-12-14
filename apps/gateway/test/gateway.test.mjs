@@ -533,6 +533,9 @@ describe('fail-closed LAN auth, 6-digit PIN pairing, and revocable TV tokens', (
     try {
       // 1. Fail-closed: /api/v1/status requires paired-token auth -> 401.
       const unauthStatus = await fetch(`${url}/api/v1/status`);
+      assert.equal((await fetch(`${url}/api/v1/iptv`)).status, 401);
+      assert.equal((await fetch(`${url}/api/v1/iptv/media/0123456789abcdef01234567.m3u8`)).status, 401);
+      assert.equal((await fetch(`${url}/api/v1/iptv/media/0123456789abcdef0123456789abcdef`)).status, 401);
       assert.equal(unauthStatus.status, 401);
       assert.equal(unauthStatus.headers.get('www-authenticate'), 'Bearer');
 

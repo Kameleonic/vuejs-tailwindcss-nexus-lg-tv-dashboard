@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
+import AmbientOverlay from './components/AmbientOverlay.vue'
 import NavigationRail from './components/NavigationRail.vue'
+import { useAmbientIdle } from './composables/useAmbientIdle'
 import { useSpatialNavigation } from './composables/useSpatialNavigation'
 import { useDashboardStore } from './stores/dashboard'
 import { useDoorbellStore } from './stores/doorbell'
@@ -14,6 +16,18 @@ const auth = useGatewayAuthStore()
 const dashboard = useDashboardStore()
 const doorbell = useDoorbellStore()
 const router = useRouter()
+const hidden = ref(document.hidden)
+const inactiveRoutes = ['/music', '/doorbell', '/pair']
+const { ambientActive, close, refresh } = useAmbientIdle(() =>
+  inactiveRoutes.includes(router.currentRoute.value.path)
+  || doorbell.ringBanner.visible || doorbell.isLive || doorbell.isWaking
+  || doorbell.status.state === 'ringing',
+)
+
+watch(() => router.currentRoute.value.path, () => {
+  close(false)
+  refresh()
+})
 
 const RECONNECT_INTERVAL_MS = 15000
 let reconnectTimer: ReturnType<typeof setInterval> | null = null
@@ -46,6 +60,7 @@ function onOnline() {
 }
 
 function onVisibilityChange() {
+  hidden.value = document.hidden
   if (document.visibilityState === 'visible') {
     reconnectIfNeeded()
   }
@@ -74,25 +89,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="doorbell.ringBanner.visible" class="ring-banner" role="alert" aria-live="assertive">
-    <button
-      type="button"
-      class="ring-banner-action"
-      data-spatial-focus
-      @click="viewDoorbellFromBanner"
-    >
-      <span class="ring-banner-dot" aria-hidden="true">◉</span>
-      <span>{{ doorbell.ringBanner.message }}</span>
-    </button>
-    <button
-      type="button"
-      class="ring-banner-dismiss"
-      data-spatial-focus
-      @click="doorbell.dismissRingBanner()"
-    >
-      Dismiss
-    </button>
+  <div
+    class="nexus-shell"
+    :data-nexus-quiet="ambientActive || hidden ? 'true' : undefined"
+    :aria-hidden="ambientActive ? 'true' : undefined"
+  >
+    <div v-if="doorbell.ringBanner.visible" class="ring-banner" role="alert" aria-live="assertive">
+      <button
+        type="button"
+        class="ring-banner-action"
+        data-spatial-focus
+        @click="viewDoorbellFromBanner"
+      >
+        <span class="ring-banner-dot" aria-hidden="true">◉</span>
+        <span>{{ doorbell.ringBanner.message }}</span>
+      </button>
+      <button
+        type="button"
+        class="ring-banner-dismiss"
+        data-spatial-focus
+        @click="doorbell.dismissRingBanner()"
+      >
+        Dismiss
+      </button>
+    </div>
+    <NavigationRail v-if="!['/music', '/mission'].includes(router.currentRoute.value.path)" @select="focusSection" />
+    <RouterView />
   </div>
-  <NavigationRail @select="focusSection" />
-  <RouterView />
+  <AmbientOverlay v-if="ambientActive" />
 </template>

@@ -35,6 +35,7 @@ export const WEBOS_APP_IDS = Object.freeze({
   netflix: 'netflix',
   primeVideo: 'amazon',
   disneyPlus: 'com.disney.disneyplus-prod',
+  spotify: 'spotify-beehive',
   moonlight: 'com.limelight.webos',
   hdmi1: 'com.webos.app.hdmi1',
   hdmi2: 'com.webos.app.hdmi2',

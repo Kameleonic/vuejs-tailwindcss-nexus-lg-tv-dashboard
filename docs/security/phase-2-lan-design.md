@@ -1,6 +1,11 @@
 # Gateway LAN access: design and open decisions
 
-Status: proposed, 2026-12-06. The implemented gateway remains loopback-only and mock-only.
+Status: proposed, 2026-12-06; source status note 2026-12-13. Source now supports a configurable
+host with fail-closed paired-token authentication, a CORS policy, revocable persisted device-token
+hashes, read-only adapters, an opaque media library and doorbell session controls. The
+loopback-only first-slice ADR is superseded for LAN access by
+[ADR 0003](../adr/0003-authenticated-doorbell-media-proxy.md). The requirements below remain design
+gates, not evidence of deployed TLS, auth, firewall or TV behaviour.
 
 ```mermaid
 sequenceDiagram
@@ -19,7 +24,7 @@ This is a proposed flow, not an implementation or a claim of device compatibilit
 
 ## Security requirements
 
-- Use verified TLS for LAN traffic; never disable certificate validation or silently fall back to HTTP. Establish a certificate and hostname scheme the actual webOS TV 22 client trusts before enabling LAN access. Simulator behavior alone is insufficient evidence.
+- Use verified TLS for LAN traffic; never disable certificate validation or silently fall back to HTTP. Establish a certificate and hostname scheme the actual webOS TV 24 (Chromium 108) client trusts before enabling LAN access. TV 22 simulator behavior alone is insufficient evidence.
 - Use individually revocable, scoped client credentials. Define issuance, secure storage on the TV, rotation, revocation, and recovery before implementation. Provider and NAS credentials stay on the gateway.
 - Authenticate and authorize every real-data endpoint. Pairing and health exposure need explicit threat review; apply bounded payloads, timeouts and rate limits, especially for pairing attempts.
 - Reject unapproved origins and handle preflight explicitly. Do not treat CORS as authentication. LG says webOS TV follows CORS; the actual packaged app's origin and request headers need measurement on the target version. A `null` origin is shared by multiple opaque origins and cannot identify our app by itself.

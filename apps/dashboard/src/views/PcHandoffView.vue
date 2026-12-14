@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import ScreenHeader from '../components/ScreenHeader.vue'
+import HomeIcon from '../components/HomeIcon.vue'
 import type { HandoffScreen } from '../data/pcHandoff'
+import { readPcPreferences } from '../data/pcPreferences'
 import { launchWebOsApp, WEBOS_APP_IDS } from '../services/webos'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
 
@@ -12,15 +15,27 @@ interface HandoffStatusResponse {
 }
 
 const props = defineProps<{ screen: HandoffScreen }>()
-const heading = ref<HTMLElement>()
+const root = ref<HTMLElement>()
 const hostState = ref<'available' | 'offline' | 'unknown'>('unknown')
 const hostDetail = ref('Unconfigured')
 const launchStatus = ref('')
 
+const preferences = computed(() => readPcPreferences(props.screen.id))
+const choices = [
+  { key: 'moonlight', label: 'Moonlight', action: 'Launch Moonlight' },
+  { key: 'hdmi1', label: 'HDMI 1', action: 'Switch to HDMI 1' },
+  { key: 'hdmi2', label: 'HDMI 2', action: 'Switch to HDMI 2' },
+] as const
+const launchers = computed(() => {
+  const preferred = preferences.value.preferred
+  return [...choices].sort((a, b) => Number(b.key === preferred) - Number(a.key === preferred))
+})
+
 async function triggerLaunch(appId: string, label: string) {
+  const mode = props.screen.id
   launchStatus.value = `Launching ${label}…`
   const result = await launchWebOsApp(appId)
-  launchStatus.value = result.ok ? `Opened ${label}.` : result.message
+  if (mode === props.screen.id) launchStatus.value = result.ok ? `Opened ${label}.` : result.message
 }
 
 const badgeText = computed(() => {
@@ -62,68 +77,62 @@ async function probeHandoffHost() {
 
 // Focus the heading on entry and route switch; Esc or Left returns to the rail.
 function focusHeading() {
-  heading.value?.focus()
+  root.value?.querySelector<HTMLElement>('#screen-title')?.focus({ preventScroll: true })
 }
 
 onMounted(() => {
   focusHeading()
   void probeHandoffHost()
 })
-watch(() => props.screen.id, focusHeading, { flush: 'post' })
+watch(() => props.screen.id, () => {
+  launchStatus.value = ''
+  focusHeading()
+}, { flush: 'post' })
 </script>
 
 <template>
-  <main class="dashboard" :aria-labelledby="`${props.screen.id}-title`">
-    <header class="dashboard-header">
-      <h1 :id="`${props.screen.id}-title`" ref="heading" tabindex="-1">{{ props.screen.title }}</h1>
-      <span class="simulator-label" :data-mode="hostState === 'available' ? 'live' : 'sample'">
-        {{ badgeText }}
-      </span>
-    </header>
+  <main ref="root" class="dashboard nexus-screen" aria-labelledby="screen-title">
+    <ScreenHeader :title="props.screen.title" :icon="props.screen.id" />
 
     <div class="handoff">
       <section class="handoff-status" aria-labelledby="handoff-state">
-        <p id="handoff-state" class="section-label">Status</p>
+        <div class="handoff-panel-heading">
+          <h2 id="handoff-state">PC handoff</h2>
+          <span class="simulator-label" :data-mode="hostState === 'available' ? 'live' : 'sample'">
+            {{ badgeText }}
+          </span>
+        </div>
         <p class="handoff-state-text" :data-state="hostState">{{ statusLine }}</p>
         <p class="handoff-summary">{{ props.screen.summary }}</p>
         <div class="detail-actions">
           <button
+            v-for="launcher in launchers"
+            :key="launcher.key"
             type="button"
-            class="feature-button"
+            class="handoff-action"
+            :class="{ 'handoff-action-primary': launcher.key === preferences.preferred }"
             data-spatial-focus
-            @click="triggerLaunch(WEBOS_APP_IDS.moonlight, 'Moonlight')"
+            @click="triggerLaunch(WEBOS_APP_IDS[launcher.key], launcher.label)"
           >
-            Launch Moonlight
+            <HomeIcon :name="launcher.key === 'moonlight' ? 'play' : 'tv'" />
+            {{ launcher.action }}
           </button>
-          <button
-            type="button"
-            class="refresh-button detail-secondary-btn"
-            data-spatial-focus
-            @click="triggerLaunch(WEBOS_APP_IDS.hdmi1, 'HDMI 1')"
-          >
-            Switch to HDMI 1
-          </button>
-          <button
-            type="button"
-            class="refresh-button detail-secondary-btn"
-            data-spatial-focus
-            @click="triggerLaunch(WEBOS_APP_IDS.hdmi2, 'HDMI 2')"
-          >
-            Switch to HDMI 2
-          </button>
+          <RouterLink class="handoff-action" :to="'/settings/' + screen.id" data-spatial-focus>
+            <HomeIcon name="pair" /> {{ screen.title }} settings
+          </RouterLink>
         </div>
         <p v-if="launchStatus" class="launch-feedback" role="status">{{ launchStatus }}</p>
       </section>
 
-      <div class="handoff-columns">
-        <section aria-labelledby="handoff-steps-title">
+      <div :class="{ 'handoff-columns': preferences.showGuide }">
+        <section v-if="preferences.showGuide" class="handoff-guide" aria-labelledby="handoff-steps-title">
           <h2 id="handoff-steps-title" class="list-heading">How the handoff works</h2>
           <ol class="handoff-steps">
             <li v-for="step in props.screen.steps" :key="step">{{ step }}</li>
           </ol>
         </section>
 
-        <section aria-labelledby="handoff-limits-title">
+        <section class="handoff-guide" aria-labelledby="handoff-limits-title">
           <h2 id="handoff-limits-title" class="list-heading">Limits in this build</h2>
           <ul class="handoff-limits">
             <li v-for="limit in props.screen.limits" :key="limit">{{ limit }}</li>
@@ -133,3 +142,50 @@ watch(() => props.screen.id, focusHeading, { flush: 'post' })
     </div>
   </main>
 </template>
+
+<style scoped>
+.handoff {
+  gap: clamp(14px, 1.1vw, 24px);
+  margin-top: 0;
+}
+
+.handoff-status, .handoff-guide {
+  padding: clamp(18px, 1.8vw, 34px);
+  border: 1px solid var(--screen-border);
+  border-radius: clamp(12px, 1vw, 20px);
+  background: linear-gradient(128deg, #102240, var(--screen-panel) 63%, #071426);
+}
+
+.handoff-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.handoff-panel-heading h2 { font-size: clamp(23px, 1.85vw, 36px); font-weight: 725; }
+.handoff-state-text[data-state='offline'] { color: #ffd1b1; }
+.handoff-summary, .handoff-steps, .handoff-limits { color: #d1dcec; }
+.handoff-columns { gap: clamp(14px, 1.1vw, 24px); }
+
+.handoff-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: clamp(44px, 3.25vw, 62px);
+  padding: 0 clamp(14px, 1.4vw, 27px);
+  border: 1px solid #647d9b;
+  border-radius: 8px;
+  background: #172a47;
+  color: #f5faff;
+  font-size: clamp(16px, 1.12vw, 22px);
+  font-weight: 650;
+}
+
+.handoff-action svg { width: 1.26em; }
+.handoff-action:hover { background: #253f62; }
+.handoff-action-primary { border-color: #00f1dc; background: #00e5d3; color: #01161e; }
+.handoff-action-primary:hover { background: #84f9ed; color: #01161e; }
+</style>

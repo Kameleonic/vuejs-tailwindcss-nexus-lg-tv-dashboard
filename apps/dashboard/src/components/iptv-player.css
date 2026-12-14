@@ -1,0 +1,25 @@
+.iptv-player {
+  height: clamp(162px,14.3vw,275px);
+  margin-bottom: .7vw;
+  border: 1px solid #406786;
+  border-radius: 14px;
+  display: flex;
+  overflow: hidden;
+  background: linear-gradient(112deg,#12243d,#0c192f 65%,#2c1735);
+}
+.iptv-player video { height: 100%; aspect-ratio: 16 / 9; max-width: 45%; object-fit: contain; background: #000; cursor: pointer; }
+.iptv-tools { display: flex; flex-direction: column; justify-content: center; gap: .7em; padding: 1vw 1.6vw; min-width: 0; flex: 1; font-size: clamp(14px,1.13vw,22px); }
+.iptv-title, .iptv-actions { display: flex; align-items: center; gap: .65em; }
+.iptv-title h2, .iptv-tools p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iptv-title h2 { font-size: 1.53em; font-weight: 710; }
+.iptv-tools p { color: #c2d7ed; }
+.iptv-signal { font-size: .85em; letter-spacing: .11em; font-weight: 750; color: #ff98d9; text-transform: uppercase; }
+.iptv-signal.streaming::before { content: ''; display: inline-block; margin-right: .5em; width: .62em; height: .62em; border-radius: 50%; background: #ff52b7; box-shadow: 0 0 13px #ff36b9; }
+.iptv-actions button { display: inline-flex; align-items: center; gap: .55em; background: #132842; border: 1px solid #58738f; border-radius: .6em; color: white; font: inherit; font-weight: 650; padding: .65em .9em; }
+.iptv-actions button:first-child { background: #65f5e5; color: #04172a; }
+.iptv-actions svg { width: 1.26em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.iptv-player.is-full { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1000; background: black; margin: 0; border: none; border-radius: 0; }
+.iptv-player.is-full video { width: 100%; max-width: none; }
+.iptv-player.is-full .iptv-tools { position: absolute; bottom: 0; left: 0; right: 0; padding: 8vh 5vw 5vh; background: linear-gradient(transparent,#020816ec); }
+.iptv-player.hide-tools .iptv-tools { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) { .iptv-tools { transition: opacity .2s ease; } }

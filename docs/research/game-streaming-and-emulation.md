@@ -1,5 +1,27 @@
 # PC game streaming and emulator library plan
 
+## 2026-12-14 handoff · Phase 1 PC controls
+
+**Implemented in the dashboard.** Open `/settings/gaming` or `/settings/desktop` from Settings or the respective section. Each mode saves its first manual launch button (Moonlight, HDMI 1 or HDMI 2) and guide visibility independently. See [ADR 0006](../adr/0006-pc-preferences.md) for storage and [progress](../../PROGRESS.md) for verification.
+
+| File | Responsibility |
+| --- | --- |
+| `apps/dashboard/src/views/PcSettingsView.vue` | Shared page rendered in Gaming or Desktop mode; edits a mode-specific local preference. |
+| `apps/dashboard/src/data/pcPreferences.ts` | Validate, read, save, and reset isolated Gaming/Desktop browser preferences. |
+| `apps/dashboard/src/views/PcHandoffView.vue` | Show host status and user-selected manual Moonlight/HDMI actions; respect preferred choice and guide visibility. |
+| `apps/dashboard/test/pc-preferences.test.ts` | Cover defaults, mode isolation, malformed storage, save, and per-mode reset. |
+
+## Next agent checklist
+
+1. Add read-only diagnostics for secure context, H.264 VideoDecoder configuration, MSE, audio output and input availability. Distinguish API presence from successful decoding. Record browser, simulator and physical C2 results separately.
+2. Review authentication and input boundaries before testing a LAN bridge. [LG limits WebRTC to partner apps](https://forum.webostv.developer.lge.com/t/inquiry-regarding-webrtc-support-on-webos-tv/28059). Evaluate [Moonlight Web Stream over WebSockets](https://github.com/MrCreativ3001/moonlight-web-stream) alongside native client feasibility. Measure 1080p60 SDR latency and audio sync before recommending either.
+3. Keep host selection, presets and session controls separate by mode. Confirm before replacing an active session. Keep the manual path available. No installation or deployment is authorised by this plan.
+4. Run `npm run typecheck`, `npm test` and `npm run build` from the repository root. Repeat the isolation check in [progress](../../PROGRESS.md) and update the roadmap, compatibility matrix and changelog with actual evidence.
+
+## Original proposal and fallback
+
+Earlier statements below about never embedding a stream are the original native-client baseline, not a resolved feasibility result. Revisit only after the gates above; no in-app transport is approved by this handoff.
+
 **Status:** Proposed product workstream; no software installed and no ROMs or game data inspected.  
 **Target:** LG OLED48C26LB, with exact installed firmware still unconfirmed.
 
@@ -7,13 +29,13 @@
 
 Add a **Gaming** module, but keep all game execution on the workstation. The PC runs ordinary PC games and console emulators; the TV receives the live audiovisual stream and sends controller input back through a streaming client. The DNS-320L is a file source/archive, not an emulator or game-streaming host.
 
-Use a separate native game-streaming client rather than trying to implement Moonlight/GameStream in Nexus's Vue browser app. Moonlight's own FAQ says GameStream needs raw TCP/UDP sockets that a normal browser cannot use. A community Moonlight TV client exists for webOS; it advertises large-screen UI and up to four controllers, and distributes an IPK. It is not an official LG client and its own installation guide relies on temporary Developer Mode, so it is suitable for a controlled proof of concept, not a permanent stock-device promise. A small HDMI-connected Moonlight client is the reliability fallback if TV-side installation, controller handling, decoder behavior, or app persistence is unsatisfactory.
+**Original native-client baseline:** Use a separate native game-streaming client rather than implement Moonlight/GameStream in Nexus's Vue browser app. Moonlight's FAQ describes raw TCP/UDP requirements for its protocol. A community Moonlight TV client exists for webOS, but is not an official LG client and requires a controlled compatibility review. The newer browser-stream alternative and LG's contracted-partner restriction are summarized in the dated handoff above.
 
 Proposed first targets: PC games, PlayStation 2 via PCSX2, and a separate full-desktop session for general PC use. Add a general emulator catalog/launcher contract so additional systems can be registered without changing the streaming transport. Nintendo Switch emulation remains experimental and separately gated: the emulator ecosystem and legal/support status are volatile, so select no emulator until a current upstream, trusted release, license, firmware/game-input requirements, and game-by-game compatibility have been reviewed.
 
 ## Remote desktop mode
 
-Add a **PC Desktop** tile next to **Games**. It requests a configured Sunshine desktop session and opens it in Moonlight. The session streams the PC display and returns keyboard/mouse input; it should not embed remote pixels inside the Nexus Vue page. This still feels built into Nexus because the dashboard provides the entry point and PC status, while the native streaming client handles video/input.
+**Original remote-desktop baseline:** Add a **PC Desktop** tile next to **Games**. It requests a configured Sunshine desktop session and opens it in Moonlight. The session streams the PC display and returns keyboard/mouse input; the baseline kept remote pixels outside the Nexus Vue page pending transport feasibility and distribution review.
 
 ### Keyboard and mouse options
 
@@ -82,7 +104,7 @@ flowchart LR
   PAD --> ML
 ```
 
-The Nexus UI should not become a generic remote shell. The first version can show configured host/emulator entries and user-managed status, then hand off to Moonlight or show pairing/launch guidance. If a future cross-app launch integration is considered, it must use a documented webOS API and a fixed allow-list of host application IDs. It must never accept arbitrary executable paths, command strings, or ROM paths from the TV.
+The Nexus UI should not become a generic remote shell. The baseline first version shows configured host/emulator entries and user-managed status, then hands off to Moonlight or shows pairing/launch guidance. If a future cross-app launch integration is considered, it must use a documented webOS API and a fixed allow-list of host application IDs. It must never accept arbitrary executable paths, command strings, or ROM paths from the TV.
 
 ```mermaid
 sequenceDiagram
@@ -111,7 +133,7 @@ sequenceDiagram
 
 1. **Community Moonlight TV IPK in Developer Mode** — lowest-cost first proof on the target TV, provided its current release supports the installed webOS/firmware, decoder, input device, and audio route. Developer Mode expires and removes its installed apps; accept that only for testing.
 2. **Separate HDMI client running an official Moonlight client** — preferred persistent fallback. This avoids relying on an unofficial webOS native client or root. It adds a device and HDMI input; check controller and HDMI-CEC behavior.
-3. **Nexus-owned or LG Store client** — later option only if the native app APIs, packaging rights, store policy, support burden, and approvals are viable. A Vue-only hosted/packaged web app cannot implement Moonlight's raw TCP/UDP transport, and native packaging/distribution is a separate product and license decision.
+3. **Nexus-owned or LG Store client** — baseline later option only if native app APIs, packaging rights, store policy, support burden, and approvals are viable. Reassess browser transport using the dated handoff above; the cited alternative does not prove webOS compatibility or approval.
 4. **Root/Homebrew** — not part of the plan's baseline. Do not root or install via HBC until exact firmware is confirmed, the method and recovery limits are reviewed, and the user explicitly approves.
 
 ## Compatibility and performance plan

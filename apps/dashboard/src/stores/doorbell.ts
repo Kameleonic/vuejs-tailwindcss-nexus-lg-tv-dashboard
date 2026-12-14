@@ -226,6 +226,23 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     return data
   }
 
+  // A SSE error has no HTTP status; probe a token-gated route so a real 401 marks
+  // the pairing revoked while an ordinary network drop only marks it offline.
+  function classifyAuthStatus(fetchImpl: typeof fetch = globalThis.fetch) {
+    const auth = useGatewayAuthStore()
+    void fetchJsonWithTimeout<Record<string, unknown>>(
+      auth.apiUrl('/api/v1/doorbell/status'),
+      'GET',
+      fetchImpl,
+      auth.authHeaders(),
+      REQUEST_TIMEOUT_MS,
+      {
+        onHttpStatus: (code) => auth.reportHttpStatus(code),
+        onNetworkError: () => auth.reportNetworkError(),
+      },
+    )
+  }
+
   async function startLive(fetchImpl: typeof fetch = globalThis.fetch) {
     if (busy.value) return status.value.session
     busy.value = true
@@ -240,6 +257,10 @@ export const useDoorbellStore = defineStore('doorbell', () => {
         fetchImpl,
         auth.authHeaders(),
         5000,
+        {
+          onHttpStatus: (code) => auth.reportHttpStatus(code),
+          onNetworkError: () => auth.reportNetworkError(),
+        },
       )
       if (!session || !session.sessionId) {
         gatewayReachable.value = false
@@ -269,6 +290,11 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       'POST',
       fetchImpl,
       auth.authHeaders(),
+      REQUEST_TIMEOUT_MS,
+      {
+        onHttpStatus: (code) => auth.reportHttpStatus(code),
+        onNetworkError: () => auth.reportNetworkError(),
+      },
     )
     status.value = {
       ...status.value,
@@ -308,6 +334,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       }
       source.onerror = () => {
         sseConnected.value = false
+        classifyAuthStatus()
       }
       source.addEventListener('status', (ev) => {
         try {
@@ -387,5 +414,6 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     handleRingEvent,
     connectEvents,
     disconnectEvents,
+    classifyAuthStatus,
   }
 })
