@@ -2,6 +2,8 @@ import http from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createIptvService } from './iptv.mjs';
+import { createProviderStore } from './iptv-store.mjs';
+import { startRefreshScheduler } from './iptv-refresh.mjs';
 import { createPairingAuth } from './auth.mjs';
 import {
   GATEWAY_HOST,
@@ -47,6 +49,9 @@ export function createGatewayServer(options = {}) {
     wakeDelayMs: options.wakeDelayMs,
     createWebSocket: options.createWebSocket,
   });
+  const iptvStore = createProviderStore({
+    dir: env.NEXUS_IPTV_DIR?.trim() || join(homedir(), '.nexus-tv', 'iptv'),
+  });
   const library = createMediaLibrary({ mediaRoot: env.NEXUS_MEDIA_ROOT });
   const weather = createWeatherService({ env, fetchImpl: options.fetchImpl, timeoutMs: 5000 });
   const missionMetrics = createMissionMetrics();
@@ -60,7 +65,12 @@ export function createGatewayServer(options = {}) {
     auth,
     weather,
     missionMetrics,
-    iptv: createIptvService(env.NEXUS_IPTV_FILE?.trim() || join(homedir(), '.nexus-tv', 'iptv.json')),
+    iptv: createIptvService({
+      legacyFile: env.NEXUS_IPTV_FILE?.trim() || join(homedir(), '.nexus-tv', 'iptv.json'),
+      store: iptvStore,
+    }),
+    iptvStore,
+    logoFetchImpl: options.logoFetchImpl,
     isLoopbackCheck: options.isLoopbackCheck,
   });
 
@@ -75,7 +85,15 @@ export function createGatewayServer(options = {}) {
     });
   });
 
-  server.on('close', () => doorbell.dispose());
+  // Scheduled provider refresh. The timer is unref'd so it never keeps a test or CLI process alive.
+  const stopIptvRefresh = options.iptvRefresh === false || env.NEXUS_IPTV_REFRESH === 'off'
+    ? () => {}
+    : startRefreshScheduler({ store: iptvStore, log: (message) => console.info(message) });
+
+  server.on('close', () => {
+    stopIptvRefresh();
+    doorbell.dispose();
+  });
   return server;
 }
 

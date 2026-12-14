@@ -1,4 +1,23 @@
-# Project progress
+## 2026-12-14 · Phase 3 · IPTV providers, refresh and logos
+
+Implemented in the gateway and dashboard. Not verified on the packaged TV app, and not yet independently reviewed. Design: [ADR 0009](docs/adr/0009-iptv-providers-refresh-logos.md). Operator guide: [IPTV](docs/iptv.md).
+
+- **Store.** Private provider folder (`NEXUS_IPTV_DIR`) with an index, a snapshot and a source file per provider. No read endpoint returns a source address. The legacy single file still loads, and its channel IDs are unchanged.
+- **Refresh.** M3U and XMLTV are fetched under the relay's public-address, port and redirect rules, with size limits and atomic replacement. A failed refresh keeps the previous listings and stores only an error code. The scheduler runs every 10 minutes and can be turned off with `NEXUS_IPTV_REFRESH=off`.
+- **Playback switch.** Turning playback off removes HLS links at read time, so it takes effect before the next refresh.
+- **Logos.** `/api/v1/iptv/logo/<channelId>` checks the image signature, caps size at 512 KiB, and caches for six hours. The dashboard loads logos with its auth headers, so no token appears in an image URL. This replaces the query-token design in ADR 0009.
+- **Routes.** Provider list, create, update, delete and refresh under `/api/v1/iptv/providers`. Access uses the paired token with LAN auth on, or loopback plus `X-Nexus-Playback: 1` otherwise.
+- **Dashboard.** Settings → IPTV providers has add, refresh, enable, playback and two-step delete. The guide shows logos.
+
+Checks, run on 2026-12-14 against the working tree (not committed):
+
+- Gateway `node --test test/*.test.mjs`: 116/116 pass. New suites cover the provider store and merged guide, refresh and parser, and provider and logo routes.
+- Mutation checks, each restored afterwards: logo sniffing removed (1 failure), local UI gate bypassed (2 failures), playback eligibility widened (1 failure), playback-off read-time filter removed (1 failure).
+- Dashboard `npm test`: 39/39 pass. `vue-tsc --noEmit` is clean. `vite build` succeeds.
+
+Bugs the tests found and that were fixed: the source file was written before its folder existed; HLS-only playlists were reported with the wrong code; a provider without a source reported a fetch failure instead of no source; and turning playback off did not stop HLS links until the next refresh.
+
+Not yet done: physical webOS playback of provider channels, the device check for logo images, and independent review of ADR 0009. Commit and push await approval.
 
 ## 2026-12-14 · IPTV phase 2 playback
 

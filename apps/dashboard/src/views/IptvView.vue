@@ -5,6 +5,7 @@ import HomeSupportIcon from '../components/HomeSupportIcon.vue'
 import IptvPlayer from '../components/IptvPlayer.vue'
 import ScreenHeader from '../components/ScreenHeader.vue'
 import { categories, useIptv } from '../composables/useIptv'
+import { useChannelLogos } from '../composables/useChannelLogos'
 import './iptv-guide.css'
 
 const { channels, groups, busy, error, refresh, isFavourite, toggleFavourite, favouriteError } = useIptv()
@@ -151,6 +152,10 @@ onMounted(() => {
   guide.value?.querySelector<HTMLElement>('#iptv-guide-title')?.focus({ preventScroll: true })
 })
 onBeforeUnmount(() => clearInterval(clockTimer))
+const { urls: logoUrls, load: loadLogo } = useChannelLogos()
+watch(pageRows, (rows) => {
+  for (const channel of rows) if (channel.logo) void loadLogo(channel.id)
+}, { immediate: true })
 </script>
 
 <template>
@@ -220,7 +225,8 @@ onBeforeUnmount(() => clearInterval(clockTimer))
                 :aria-label="channel.playable ? `Preview ${channel.name}` : `${channel.name}, preview unavailable`"
                 :aria-disabled="!channel.playable" :aria-current="selectedId === channel.id ? 'true' : undefined"
                 @click="openPreview(channel.id)">
-                <HomeIcon :name="channel.playable ? 'play' : 'tv'" />
+                <img v-if="logoUrls[channel.id]" class="guide-logo" :src="logoUrls[channel.id]" alt="" />
+                <HomeIcon v-else :name="channel.playable ? 'play' : 'tv'" />
                 <span class="guide-channel-copy">
                   <strong>{{ channel.name }}</strong>
                   <small>{{ !channel.playable ? 'Preview unavailable · ' : '' }}{{ categories(channel.group).join(' · ') }}</small>

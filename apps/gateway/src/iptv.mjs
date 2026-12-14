@@ -39,6 +39,11 @@ function programme(raw) {
   return { title: publicText(title, 500), start, end };
 }
 
+// A private logo URL is kept for the logo proxy only; it never appears in public output.
+function privateHttpUrl(value) {
+  return typeof value === 'string' && value.length <= 8192 && /^https?:\/\/[^\s]+$/i.test(value) ? value : null;
+}
+
 function parseGuide(raw) {
   if (![1, 2].includes(raw?.version) || !Array.isArray(raw.channels) || raw.channels.length > MAX_CHANNELS) throw invalid();
   const importedAt = importTimestamp(raw.importedAt);
@@ -63,7 +68,10 @@ function parseGuide(raw) {
     if (latestEnd > 0) guideEnd = Math.max(guideEnd ?? 0, latestEnd);
     const hls = raw.version === 2 && typeof channel.hls === 'string' && channel.hls.length <= 8192
       && /^https?:\/\/[^\s]+\.m3u8(?:[?#]\S*)?$/i.test(channel.hls) ? channel.hls : null;
-    return { id, hls, name: publicText(channel.name, 256), group: publicText(channel.group, 256, true), programmes, endThroughIndex };
+    return {
+      id, hls, logo: privateHttpUrl(channel.logo), name: publicText(channel.name, 256),
+      group: publicText(channel.group, 256, true), programmes, endThroughIndex,
+    };
   });
   return { importedAt, channels, programmeCount, guideEnd };
 }
@@ -79,7 +87,7 @@ function firstUpcoming(programmes, now) {
   return low;
 }
 
-function channelAt({ id, name, group, programmes, endThroughIndex, hls }, time) {
+function channelAt({ id, name, group, programmes, endThroughIndex, hls, logo }, time) {
   const nextIndex = firstUpcoming(programmes, time);
   let current = null;
   for (let index = nextIndex - 1; index >= 0 && endThroughIndex[index] > time; index--) {
@@ -89,7 +97,7 @@ function channelAt({ id, name, group, programmes, endThroughIndex, hls }, time) 
     }
   }
   return {
-    id, name, group, now: current, ...(hls ? { playable: true } : {}),
+    id, name, group, now: current, ...(hls ? { playable: true } : {}), ...(logo ? { logo: true } : {}),
     next: programmes[nextIndex] ? { ...programmes[nextIndex] } : null,
     hasGuide: programmes.length > 0,
   };
@@ -120,36 +128,96 @@ async function readGuide(path) {
   }
 }
 
-export function createIptvService(filePath) {
-  let cached;
-  let loading;
-
-  async function readCurrent() {
-    if (!filePath) return null;
-    if (typeof filePath !== 'string' || /^[\\/]{2}|^[a-z][a-z\d+.-]*:\/\//i.test(filePath)) throw invalid();
+// Reads one guide file with fingerprint caching. A missing file is null; an invalid file throws.
+function createFileReader() {
+  const cache = new Map();
+  return async function read(path) {
+    if (typeof path !== 'string' || /^[\\/]{2}|^[a-z][a-z\d+.-]*:\/\//i.test(path)) throw invalid();
     try {
-      const key = fingerprint(await stat(filePath));
-      if (cached?.key !== key) cached = await readGuide(filePath);
-      return cached.guide;
+      const key = fingerprint(await stat(path));
+      const cached = cache.get(path);
+      if (cached?.key === key) return cached;
+      const next = await readGuide(path);
+      cache.set(path, next);
+      return next;
     } catch (error) {
-      cached = undefined;
+      cache.delete(path);
       if (error?.code === 'ENOENT') return null;
       throw invalid();
     }
+  };
+}
+
+// A provider with playback switched off never exposes HLS links, even if its snapshot still has them.
+function withoutPlayback(guide) {
+  return { ...guide, channels: guide.channels.map(channel => ({ ...channel, hls: null })) };
+}
+
+function mergeGuides(parts) {
+  const channels = [];
+  let importedAt = null;
+  let programmeCount = 0;
+  let guideEnd = null;
+  for (const { providerId, guide } of parts) {
+    for (const channel of guide.channels) {
+      channels.push(providerId ? { ...channel, id: providerId + channel.id } : channel);
+    }
+    if (!importedAt || guide.importedAt > importedAt) importedAt = guide.importedAt;
+    programmeCount += guide.programmeCount;
+    if (guide.guideEnd !== null) guideEnd = Math.max(guideEnd ?? 0, guide.guideEnd);
+  }
+  if (channels.length > MAX_CHANNELS) throw invalid();
+  return { importedAt, channels, programmeCount, guideEnd };
+}
+
+// Accepts a legacy single-file path, as before, or { legacyFile, store }.
+// Each enabled provider's snapshot contributes channels whose IDs are prefixed by the provider ID.
+// The legacy file keeps its unprefixed IDs so existing favourites still match.
+export function createIptvService(options) {
+  const legacyFile = typeof options === 'object' && options !== null ? options.legacyFile : options;
+  const store = typeof options === 'object' && options !== null ? options.store ?? null : null;
+  const readFileGuide = createFileReader();
+  let loading;
+
+  async function current() {
+    const parts = [];
+    const keys = [];
+    if (legacyFile) {
+      const legacy = await readFileGuide(legacyFile);
+      if (legacy) {
+        parts.push({ providerId: '', guide: legacy.guide });
+        keys.push(`legacy:${legacy.key}`);
+      }
+    }
+    if (store) {
+      for (const entry of (await store.entries()).filter((item) => item.enabled)) {
+        const path = store.snapshotPath(entry.id);
+        let snapshot = null;
+        try { snapshot = path ? await readFileGuide(path) : null; } catch { snapshot = null; }
+        if (!snapshot) continue;
+        parts.push({ providerId: entry.id, guide: entry.playback ? snapshot.guide : withoutPlayback(snapshot.guide) });
+        keys.push(`${entry.id}:${snapshot.key}`);
+      }
+    }
+    if (parts.length === 0) return { key: undefined, guide: null };
+    return { key: keys.join('|'), guide: mergeGuides(parts) };
   }
 
   return {
     async revision() {
-      await readCurrent();
-      return cached?.key;
+      return (await current()).key;
     },
     async source(id) {
-      const guide = await readCurrent();
+      const { guide } = await current();
       return guide?.channels.find(channel => channel.id === id)?.hls ?? null;
     },
+    async logoSource(id) {
+      const { guide } = await current();
+      return guide?.channels.find(channel => channel.id === id)?.logo ?? null;
+    },
     async snapshot(now = Date.now()) {
-      loading ??= readCurrent().finally(() => { loading = undefined; });
-      const guide = await loading;
+      loading ??= current().finally(() => { loading = undefined; });
+      const { guide } = await loading;
       if (!guide) return null;
       return { ...guide, channels: guide.channels.map(channel => channelAt(channel, now)) };
     },

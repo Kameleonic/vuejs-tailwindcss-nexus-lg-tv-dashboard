@@ -10,6 +10,7 @@ export interface Channel {
   next: Programme | null
   hasGuide: boolean
   playable?: boolean
+  logo?: boolean
 }
 interface Snapshot {
   importedAt: string | null
@@ -43,6 +44,7 @@ function validGuide(data: Snapshot) {
     && new Set(data.channels.map(c => c?.id)).size === data.channels.length
     && data.channels.every(c => typeof c?.id === 'string' && idPattern.test(c.id)
       && (c.playable === undefined || typeof c.playable === 'boolean')
+      && (c.logo === undefined || typeof c.logo === 'boolean')
       && typeof c.name === 'string' && typeof c.group === 'string'
       && typeof c.hasGuide === 'boolean' && validSlot(c.now) && validSlot(c.next))
 }

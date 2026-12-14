@@ -4,6 +4,8 @@ import https from 'node:https';
 import net from 'node:net';
 
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
+const MAX_BODY_CEILING = 32 * 1024 * 1024;
+const MAX_TIMEOUT_CEILING = 120_000;
 const MAX_REDIRECTS = 4;
 const TIMEOUT_MS = 12_000;
 const GENERIC_ERROR = 'Media fetch failed.';
@@ -25,13 +27,24 @@ export function isPublicIPv4(address) {
   return true;
 }
 
+// Accepts bounded (bytes=N-M), open-ended (bytes=N-) and suffix (bytes=-N) single ranges.
+// Multi-range requests, leading zeros and a zero-length suffix are refused.
 function parseRange(range) {
   if (range === undefined) return undefined;
-  if (typeof range !== 'string' || !/^bytes=(0|[1-9]\d*)-(0|[1-9]\d*)$/.test(range)) throw new Error(GENERIC_ERROR);
-  const [, startText, endText] = range.match(/^bytes=(\d+)-(\d+)$/);
-  const start = Number(startText);
-  const end = Number(endText);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) throw new Error(GENERIC_ERROR);
+  const match = typeof range === 'string'
+    ? /^bytes=(?:(0|[1-9]\d*)-(0|[1-9]\d*)?|-([1-9]\d*))$/.exec(range)
+    : null;
+  if (!match) throw new Error(GENERIC_ERROR);
+  if (match[3] !== undefined) {
+    const suffix = Number(match[3]);
+    if (!Number.isSafeInteger(suffix)) throw new Error(GENERIC_ERROR);
+    return `bytes=-${suffix}`;
+  }
+  const start = Number(match[1]);
+  if (!Number.isSafeInteger(start)) throw new Error(GENERIC_ERROR);
+  if (match[2] === undefined) return `bytes=${start}-`;
+  const end = Number(match[2]);
+  if (!Number.isSafeInteger(end) || end < start) throw new Error(GENERIC_ERROR);
   return `bytes=${start}-${end}`;
 }
 
@@ -56,7 +69,7 @@ async function resolvePublicIPv4(hostname) {
   return records[0].address;
 }
 
-function requestPinned(url, address, range, signal) {
+function requestPinned(url, address, range, signal, maxBytes) {
   return new Promise((resolve, reject) => {
     const client = url.protocol === 'https:' ? https : http;
     const headers = { Accept: '*/*', 'User-Agent': 'NexusTV/1.0 (HLS player)' };
@@ -85,8 +98,8 @@ function requestPinned(url, address, range, signal) {
           return finish(resolve, { status, redirect: location });
         }
         const length = Number(response.headers['content-length']);
-        if (Number.isFinite(length) && length > MAX_BODY_BYTES) return fail();
-        readResponseBody(response, request, signal, (value) => finish(resolve, { status, redirect: null, ...value } ), fail);
+        if (Number.isFinite(length) && length > maxBytes) return fail();
+        readResponseBody(response, request, signal, (value) => finish(resolve, { status, redirect: null, ...value } ), fail, maxBytes);
       });
       signal.addEventListener('abort', abort, { once: true });
       request.on('error', fail);
@@ -95,12 +108,12 @@ function requestPinned(url, address, range, signal) {
   });
 }
 
-function readResponseBody(response, request, signal, done, fail) {
+function readResponseBody(response, request, signal, done, fail, maxBytes) {
   const chunks = [];
   let total = 0;
   response.on('data', (chunk) => {
     total += chunk.length;
-    if (total > MAX_BODY_BYTES) { response.destroy(); request.destroy(); fail(); return; }
+    if (total > maxBytes) { response.destroy(); request.destroy(); fail(); return; }
     chunks.push(chunk);
   });
   response.on('aborted', fail);
@@ -115,7 +128,9 @@ function readResponseBody(response, request, signal, done, fail) {
   });
 }
 
-export async function fetchPublicMedia(rawUrl, { signal, range } = {}) {
+export async function fetchPublicMedia(rawUrl, { signal, range, maxBytes = MAX_BODY_BYTES, timeoutMs = TIMEOUT_MS } = {}) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_BODY_CEILING) throw new Error(GENERIC_ERROR);
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_CEILING) throw new Error(GENERIC_ERROR);
   const safeRange = parseRange(range);
   if (signal !== undefined && (!signal || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function')) throw new Error(GENERIC_ERROR);
   if (signal?.aborted) throw new Error(GENERIC_ERROR);
@@ -127,13 +142,13 @@ export async function fetchPublicMedia(rawUrl, { signal, range } = {}) {
   const stopped = new Promise((_, reject) => { rejectTimeout = reject; });
   const abortInternal = () => rejectTimeout(new Error(GENERIC_ERROR));
   controller.signal.addEventListener('abort', abortInternal, { once: true });
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     let url = validateUrl(rawUrl);
     for (let redirects = 0; ; redirects++) {
       const address = await Promise.race([resolvePublicIPv4(url.hostname), stopped]);
       if (controller.signal.aborted) throw new Error(GENERIC_ERROR);
-      const result = await requestPinned(url, address, safeRange, controller.signal);
+      const result = await requestPinned(url, address, safeRange, controller.signal, maxBytes);
       if (!result.redirect) return { url: url.toString(), body: result.body, status: result.status, contentType: result.contentType, ...(result.contentRange ? { contentRange: result.contentRange } : {}) };
       if (redirects >= MAX_REDIRECTS) throw new Error(GENERIC_ERROR);
       const next = validateUrl(result.redirect, url);

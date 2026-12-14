@@ -20,7 +20,8 @@ This roadmap is provisional. The shell and gateway have evolved beyond the origi
 ## Phase 3 · Settings → IPTV Providers
 
 - **Guide, preview and fullscreen implemented.** A private `-EnablePlayback` import enables manual HLS playback. Categories use a single searchable grid. See the [operator guide](docs/iptv.md).
-- **Remaining work** includes physical TV playback, multiple providers, scheduled refresh, logo fetching and provider editing. DRM and provider-specific credential headers remain unsupported.
+- **Providers, scheduled refresh and logos implemented (gateway and dashboard, unreviewed).** Up to 32 providers, each with private playlist and guide addresses, a refresh interval and a playback switch. The gateway refreshes due providers every 10 minutes, keeps the previous listings when a refresh fails, and proxies channel logos with image-signature checks. See [ADR 0009](docs/adr/0009-iptv-providers-refresh-logos.md) and the [operator guide](docs/iptv.md).
+- **Remaining work** includes physical TV playback on the packaged webOS app, the device check for logo images, and independent review of ADR 0009. DRM and provider-specific credential headers remain unsupported.
 
 ## Phases 3B and 3C · Gaming and PC Desktop
 

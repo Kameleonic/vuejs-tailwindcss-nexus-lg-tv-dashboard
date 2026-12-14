@@ -8,10 +8,15 @@ import { HEALTH_BODY } from './mock-status.mjs';
 import { normalizeWeatherTown } from './weather.mjs';
 import { createIptvRelay } from './iptv-relay.mjs';
 import { fetchPublicMedia } from './iptv-fetch.mjs';
+import { createLogoHandler } from './iptv-logo.mjs';
+import { refreshProvider } from './iptv-refresh.mjs';
+import { isProviderId } from './iptv-store.mjs';
 
 const PLACEHOLDER_BASE = 'http://127.0.0.1';
 const MAX_JSON_BODY_BYTES = 8192;
 const IPTV_MEDIA = /^\/api\/v1\/iptv\/media\/(?:([a-f0-9]{16,64})\.m3u8|([a-f0-9]{32}))$/i;
+const IPTV_LOGO = /^\/api\/v1\/iptv\/logo\/([a-f0-9]{32})$/i;
+const IPTV_PROVIDERS = /^\/api\/v1\/iptv\/providers(?:\/([a-f0-9]{8})(?:\/(refresh))?)?$/i;
 
 function createMediaHandler(iptv) {
   let relay = createIptvRelay(fetchPublicMedia);
@@ -131,10 +136,48 @@ export function createRequestHandler(context) {
     weather,
     missionMetrics,
     iptv,
+    iptvStore = null,
+    logoFetchImpl = fetchPublicMedia,
     isLoopbackCheck = isLoopbackRequest,
   } = context;
   const corsConfig = readCorsConfig(env);
   const handleMedia = createMediaHandler(iptv);
+  const handleLogo = createLogoHandler({ iptv, fetchImpl: logoFetchImpl });
+
+  // Local UI gate: a paired token when LAN auth is on; otherwise loopback plus the local UI header.
+  // Browsers cannot send that custom header cross-site without a preflight, so this blocks CSRF.
+  const localUiAllowed = (req) => auth.lanAuthRequired || (isLoopbackCheck(req) && req.headers['x-nexus-playback'] === '1');
+
+  async function handleProviders(match, req, res, headers) {
+    if (!iptvStore) return sendError(res, 503, 'providers_unavailable', 'Provider storage is not configured.', headers);
+    const [, id, action] = match;
+    try {
+      if (!id) {
+        if (req.method === 'GET') return sendJson(res, 200, { providers: await iptvStore.list() }, headers);
+        const body = await readJsonBody(req);
+        if (body === null) return sendError(res, 400, 'bad_request', 'Request body must be valid JSON.', headers);
+        return sendJson(res, 201, await iptvStore.create(body), headers);
+      }
+      if (!isProviderId(id)) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+      if (action === 'refresh') {
+        const result = await refreshProvider({ store: iptvStore, id });
+        if (result.missing) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+        return sendJson(res, 200, { id, ok: result.ok, error: result.error ?? null, channels: result.channels ?? null }, headers);
+      }
+      if (req.method === 'DELETE') {
+        if (!(await iptvStore.remove(id))) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+        return sendJson(res, 200, { removed: true, id }, headers);
+      }
+      const body = await readJsonBody(req);
+      if (body === null) return sendError(res, 400, 'bad_request', 'Request body must be valid JSON.', headers);
+      const updated = await iptvStore.update(id, body);
+      if (!updated) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+      return sendJson(res, 200, updated, headers);
+    } catch (error) {
+      if (error?.status && error?.code) return sendError(res, error.status, error.code, error.message, headers);
+      return sendError(res, 500, 'providers_failed', 'The provider request could not be completed.', headers);
+    }
+  }
 
   /**
    * @param {import('node:http').IncomingMessage} req
@@ -164,11 +207,15 @@ export function createRequestHandler(context) {
     const feedMatch = DOORBELL_FEED_PATTERN.exec(pathname);
     const pairDeviceMatch = PAIR_DEVICE_PATTERN.exec(pathname);
     const mediaMatch = IPTV_MEDIA.exec(pathname);
-    const allowedMethods = streamMatch || feedMatch || mediaMatch
+    const logoMatch = IPTV_LOGO.exec(pathname);
+    const providersMatch = IPTV_PROVIDERS.exec(pathname);
+    const allowedMethods = streamMatch || feedMatch || mediaMatch || logoMatch
       ? ['GET', 'OPTIONS']
-      : pairDeviceMatch
-        ? ['DELETE', 'OPTIONS']
-        : ROUTE_METHODS.get(pathname);
+      : providersMatch
+        ? (providersMatch[2] ? ['POST', 'OPTIONS'] : providersMatch[1] ? ['POST', 'DELETE', 'OPTIONS'] : ['GET', 'POST', 'OPTIONS'])
+        : pairDeviceMatch
+          ? ['DELETE', 'OPTIONS']
+          : ROUTE_METHODS.get(pathname);
 
     if (!allowedMethods) {
       sendError(res, 404, 'not_found', 'The requested route does not exist.', cors.headers);
@@ -282,6 +329,16 @@ export function createRequestHandler(context) {
         return sendError(res, 403, 'playback_forbidden', 'Open this channel in Nexus.', cors.headers);
       }
       return handleMedia(mediaMatch, req, res, cors.headers);
+    }
+
+    if (logoMatch) {
+      if (!localUiAllowed(req)) return sendError(res, 403, 'playback_forbidden', 'Open this channel in Nexus.', cors.headers);
+      return handleLogo(logoMatch, req, res, cors.headers);
+    }
+
+    if (providersMatch) {
+      if (!localUiAllowed(req)) return sendError(res, 403, 'playback_forbidden', 'Open Nexus to manage providers.', cors.headers);
+      return handleProviders(providersMatch, req, res, cors.headers);
     }
 
     if (feedMatch) {

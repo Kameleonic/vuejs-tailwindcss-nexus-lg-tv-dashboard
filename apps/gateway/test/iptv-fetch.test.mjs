@@ -8,10 +8,12 @@ describe('public media fetch boundaries', () => {
     for (const address of ['0.1.2.3', '10.0.0.1', '100.64.0.1', '127.0.0.1', '169.254.1.2', '172.31.0.1', '192.0.2.1', '192.168.99.1', '198.18.0.1', '203.0.113.1', '224.0.0.1', '255.255.255.255', '::1']) assert.equal(isPublicIPv4(address), false);
   });
 
-  it('accepts only bounded explicit byte ranges', () => {
+  it('accepts bounded, open-ended and suffix byte ranges and refuses malformed ones', () => {
     assert.equal(__testing.parseRange(undefined), undefined);
     assert.equal(__testing.parseRange('bytes=0-1023'), 'bytes=0-1023');
-    for (const range of ['bytes=-10', 'bytes=10-', 'bytes=10-9', 'bytes=0-1,4-8', 'items=0-1', 'bytes=9007199254740992-9007199254740993']) {
+    assert.equal(__testing.parseRange('bytes=10-'), 'bytes=10-');
+    assert.equal(__testing.parseRange('bytes=-500'), 'bytes=-500');
+    for (const range of ['bytes=-0', 'bytes=-', 'bytes=10-9', 'bytes=0-1,4-8', 'bytes=010-020', 'items=0-1', ' bytes=0-1', 'bytes=9007199254740992-', 'bytes=-9007199254740992', 'bytes=9007199254740992-9007199254740993']) {
       assert.throws(() => __testing.parseRange(range), { message: 'Media fetch failed.' });
     }
   });

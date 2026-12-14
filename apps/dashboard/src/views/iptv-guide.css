@@ -218,3 +218,4 @@
   .iptv-guide .guide-channel { gap: 4px; }
   .iptv-guide .guide-favourite { width: 27px; }
 }
+.iptv-guide .guide-logo { width: 1.6em; height: 1.6em; flex: none; object-fit: contain; border-radius: 4px; background: #0b1629; }

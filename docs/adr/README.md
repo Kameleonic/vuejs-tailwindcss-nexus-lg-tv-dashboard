@@ -13,4 +13,5 @@ ADRs record accepted, significant architecture choices and their context. Propos
 - [0006: Independent Gaming and PC Desktop preferences](0006-pc-preferences.md)
 - [0007: Local IPTV metadata import](0007-iptv-guide.md)
 - [0008: Opt-in IPTV playback](0008-iptv-playback.md)
+- [0009: IPTV providers, scheduled refresh and logos](0009-iptv-providers-refresh-logos.md) — implemented on 2026-12-14, not independently reviewed
 
