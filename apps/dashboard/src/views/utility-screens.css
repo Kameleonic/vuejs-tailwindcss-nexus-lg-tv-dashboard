@@ -1,0 +1,285 @@
+.nexus-screen {
+  min-height: 100vh;
+  color: #f2f6ff;
+  background:
+    radial-gradient(ellipse at 78% 18%, rgb(0 219 217 / 9%), transparent 38%),
+    radial-gradient(ellipse at 12% 88%, rgb(226 22 143 / 8%), transparent 32%),
+    #050b16;
+}
+
+.nexus-screen .connection-hint,
+.nexus-screen .pair-card,
+.nexus-screen .doorbell-stage,
+.nexus-screen .doorbell-live-feed,
+.nexus-screen .doorbell-history,
+.nexus-screen .doorbell-meta {
+  border-color: rgb(120 160 193 / 26%);
+  background-color: rgb(11 22 41 / 88%);
+  box-shadow: 0 18px 54px rgb(0 0 0 / 24%), inset 0 1px rgb(255 255 255 / 3%);
+  backdrop-filter: blur(14px);
+}
+
+.nexus-front-door .front-door-status,
+.nexus-pair-screen .pair-screen-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 8px 0 18px;
+}
+
+.front-door-status > svg,
+.pair-context-label svg,
+.settings-card .pair-title svg,
+.doorbell-history-head h2 svg {
+  width: 1.15em;
+  height: 1.15em;
+  color: #00dbd9;
+  vertical-align: -0.16em;
+}
+
+.nexus-screen .simulator-label {
+  border: 1px solid rgb(0 219 217 / 35%);
+  border-radius: 999px;
+  background: rgb(0 219 217 / 8%);
+  color: #8df8ed;
+  letter-spacing: .09em;
+}
+
+.nexus-screen .simulator-label[data-mode='sample'] {
+  border-color: rgb(226 22 143 / 40%);
+  background: rgb(226 22 143 / 9%);
+  color: #ff9bd6;
+}
+
+.nexus-screen .connection-hint {
+  border-radius: 15px;
+  color: #d6e3f3;
+}
+
+.nexus-screen .connection-hint-revoked {
+  border-color: rgb(255 91 133 / 55%);
+  background-color: rgb(47 13 35 / 90%);
+  color: #ffd7e5;
+}
+
+.nexus-screen .pair-card {
+  width: min(100%, 880px);
+  margin: 18px auto 0;
+  border-radius: 24px;
+  background-color: #0b1629;
+}
+
+.nexus-screen .pair-context-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #6eeae2;
+  font-size: clamp(13px, .95vw, 17px);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+
+.nexus-screen .pair-title {
+  margin-top: 10px;
+  color: #f4f7ff;
+  font-size: clamp(25px, 2.2vw, 40px);
+  line-height: 1.15;
+}
+
+.settings-card .pair-title {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 0;
+}
+
+.nexus-screen .pair-copy,
+.nexus-screen .pair-feedback,
+.nexus-screen .connection-hint {
+  line-height: 1.55;
+}
+
+.nexus-screen .pair-field {
+  color: #bdcadb;
+}
+
+.nexus-screen .pair-field input {
+  min-height: 56px;
+  border: 1px solid #30445f;
+  border-radius: 12px;
+  background: #071121;
+  color: #f5f8ff;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.nexus-screen .pair-field input:hover { border-color: #587391; }
+.nexus-screen .pair-field input:focus-visible {
+  border-color: #00dbd9;
+  background: #09182b;
+  box-shadow: 0 0 0 4px rgb(0 219 217 / 14%);
+  outline: none;
+}
+
+.nexus-screen .feature-button,
+.nexus-screen .refresh-button,
+.nexus-screen .history-range-button {
+  border-radius: 12px;
+  transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.nexus-screen .feature-button {
+  background: linear-gradient(110deg, #00dbd9, #7df5da);
+  color: #03121b;
+  box-shadow: 0 8px 24px rgb(0 219 217 / 17%);
+}
+
+.nexus-screen .feature-button:hover:not(:disabled) {
+  background: linear-gradient(110deg, #32f1e8, #a5ffdf);
+  box-shadow: 0 10px 30px rgb(0 219 217 / 28%);
+  transform: translateY(-2px);
+}
+
+.nexus-screen .refresh-button,
+.nexus-screen .history-range-button {
+  border-color: #354863;
+  background: #111e34;
+  color: #dce7f5;
+}
+
+.nexus-screen .refresh-button:hover:not(:disabled),
+.nexus-screen .history-range-button:hover {
+  border-color: #e2268f;
+  background: #29152b;
+  color: #ffd4eb;
+  transform: translateY(-1px);
+}
+
+.nexus-screen [data-spatial-focus]:focus-visible,
+.nexus-screen a:focus-visible {
+  outline: 3px solid #00dbd9;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 7px rgb(0 219 217 / 13%);
+}
+
+.nexus-settings-view .settings-card {
+  max-width: 900px;
+  padding: clamp(24px, 3vw, 46px);
+}
+
+.nexus-settings-view .settings-card .pair-copy strong { color: #71f5e6; }
+.nexus-settings-view .settings-save { min-height: 54px; }
+.nexus-settings-view .settings-pair-link { min-height: 52px; padding: 0 20px; }
+.nexus-settings-view .settings-error { color: #ffb5ce; }
+.nexus-screen .pair-feedback:empty { margin: 0; }
+
+.nexus-front-door .doorbell-stage {
+  min-height: clamp(220px, 30vh, 380px);
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 50% 5%, rgb(0 219 217 / 13%), transparent 54%),
+    linear-gradient(145deg, #101f36, #0b1629 68%, #1b102c);
+}
+
+.nexus-front-door .doorbell-live-feed {
+  border-radius: 18px;
+  background-color: #070e1b;
+}
+
+.nexus-front-door .doorbell-thumb {
+  min-height: 220px;
+  max-width: none;
+  aspect-ratio: auto;
+  padding: clamp(18px, 2vw, 28px);
+  border-color: rgb(94 209 214 / 42%);
+  background:
+    radial-gradient(ellipse at 50% 23%, rgb(0 219 217 / 15%), transparent 54%),
+    linear-gradient(155deg, #152b43, #0a1425 62%, #26112c);
+}
+
+.nexus-front-door .doorbell-thumb::before,
+.nexus-front-door .doorbell-thumb::after { display: none; }
+.nexus-front-door .doorbell-idle-icon {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  width: clamp(42px, 4vw, 64px);
+  height: clamp(42px, 4vw, 64px);
+  color: #00dbd9;
+  filter: drop-shadow(0 0 14px rgb(0 219 217 / 35%));
+  transform: translateX(-50%);
+}
+
+.nexus-front-door .doorbell-stage-title { color: #f4f7ff; }
+.nexus-front-door .doorbell-stage-note { color: #bfcede; }
+.nexus-front-door .doorbell-controls { gap: 12px; }
+.nexus-front-door .doorbell-action { min-height: 56px; padding-inline: 22px; }
+.nexus-front-door .doorbell-history {
+  margin-top: 24px;
+  padding: clamp(20px, 2.2vw, 32px);
+  border: 1px solid rgb(120 160 193 / 26%);
+  border-radius: 20px;
+}
+
+.nexus-front-door .doorbell-history-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #f1f5ff;
+  font-size: clamp(20px, 1.55vw, 28px);
+}
+
+.nexus-front-door .history-scroll {
+  border-color: #263953;
+  border-radius: 13px;
+}
+
+.nexus-front-door .history-table th {
+  background: #101d32;
+  color: #aebdd1;
+}
+
+.nexus-front-door .history-table td {
+  border-color: rgb(99 127 159 / 18%);
+  color: #e1e9f4;
+}
+
+.nexus-front-door .history-type {
+  border-color: rgb(0 219 217 / 32%);
+  color: #73eee4;
+}
+
+.nexus-front-door .history-type[data-type='ring'] {
+  border-color: rgb(255 191 98 / 42%);
+  color: #ffd187;
+}
+
+.nexus-front-door .history-type[data-type='stream_live'] {
+  border-color: rgb(226 22 143 / 45%);
+  color: #ff8fc9;
+}
+
+.nexus-front-door .doorbell-meta {
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid rgb(120 160 193 / 22%);
+  border-radius: 18px;
+}
+
+.nexus-front-door .doorbell-meta dt { color: #91a6bf; }
+.nexus-front-door .doorbell-meta dd { color: #edf4ff; }
+.nexus-front-door .battery-meter-track { border-color: #3b5674; background: #081326; }
+
+@media (max-width: 780px) {
+  .nexus-screen .pair-card { padding: 24px; }
+  .nexus-front-door .doorbell-stage { min-height: 300px; }
+  .nexus-front-door .doorbell-live-feed { padding: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexus-screen *, .nexus-screen *::before, .nexus-screen *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

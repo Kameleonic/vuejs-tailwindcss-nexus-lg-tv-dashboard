@@ -51,3 +51,20 @@ export function sendNoContent(res, extraHeaders = {}) {
 export function sendError(res, statusCode, code, message, extraHeaders = {}) {
   sendJson(res, statusCode, { error: { code, message } }, extraHeaders);
 }
+
+/**
+ * Redacts URLs, query strings and token-shaped values before anything is logged.
+ * Proxy failures can carry a private upstream URL with a paired-token query.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function redactForLog(value) {
+  const text = value instanceof Error ? `${value.name}: ${value.message}` : String(value ?? '');
+  return text
+    .replace(/https?:\/\/[^\s"']+/g, '[url]')
+    .replace(/[?&](?:token|access_token|auth|key|password)=[^&\s"']+/gi, '[query-redacted]')
+    .replace(/authorization\s*[=:]\s*bearer\s+\S+/gi, 'authorization=[redacted]')
+    .replace(/\b(?:token|password|secret)\s*[=:]\s*\S+/gi, '[redacted]')
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[redacted]')
+    .slice(0, 500);
+}

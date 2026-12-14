@@ -46,6 +46,11 @@ export function createSpatialFocusController(): SpatialFocusController {
       ?? document.querySelector<HTMLElement>('[data-nav-focus]')
 
     if (['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461) {
+      const ambientBack = document.querySelector<HTMLElement>('[data-ambient-back]')
+      if (ambientBack) {
+        ambientBack.click()
+        return true
+      }
       nav?.focus()
       return Boolean(nav)
     }

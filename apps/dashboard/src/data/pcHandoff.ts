@@ -7,22 +7,20 @@ export interface HandoffScreen {
   limits: readonly string[]
 }
 
-// Copy only: no host discovery, pairing, launch, network or executable behaviour exists in this build.
 export const gamingScreen: HandoffScreen = Object.freeze({
   id: 'gaming',
   title: 'Gaming',
   status: 'Disconnected · no PC host configured',
   summary:
-    'Games run on a PC, not on this TV. A future streaming setup would send the PC’s picture to the TV and controller input back to the PC. Nothing is connected in this build.',
+    'Open Moonlight to stream games from your PC, or switch to the HDMI input connected to your PC or console.',
   steps: [
-    'On the PC, install a game streaming host and sign in. Game files stay on the PC.',
-    'On the TV, a streaming client app is also needed. This dashboard does not include one.',
-    'Pair the TV with the PC while both are on the same home network.',
-    'Start a game from the PC side, then play from the TV.',
+    'Set up a streaming host on the PC. Game files stay on the PC.',
+    'Install Moonlight on the TV, then open it using the button above.',
+    'Pair Moonlight with the PC while both are on the same home network.',
+    'Select a game from the host in Moonlight.',
   ],
   limits: [
-    'No games, ROMs or emulators are included or referenced.',
-    'There is no connect action yet; pairing is not implemented.',
+    'Moonlight handles pairing and streaming.',
     'Controller support and latency are unverified on any TV model.',
   ],
 })
@@ -32,16 +30,15 @@ export const desktopScreen: HandoffScreen = Object.freeze({
   title: 'Desktop',
   status: 'Disconnected · no PC desktop host configured',
   summary:
-    'A remote desktop view would show the PC’s screen on the TV, with keyboard and mouse input sent back to the PC. Nothing is connected in this build.',
+    'Open your PC desktop in Moonlight or switch to the HDMI input connected to your PC.',
   steps: [
-    'On the PC, enable a desktop streaming host and sign in to Windows as usual.',
-    'On the TV, a client app and a paired keyboard, mouse or remote are needed. Support depends on the TV model.',
-    'Start the session from the PC or a paired client. This screen does not open a session.',
-    'End the session on the PC when you are finished.',
+    'Set up desktop streaming on your PC and sign in.',
+    'Open Moonlight on the TV and connect to your paired PC.',
+    'Select the desktop session and use your paired keyboard and mouse.',
+    'End the session in Moonlight when you are finished.',
   ],
   limits: [
-    'No remote shell, launcher or executable is started from this app.',
     'Keyboard and pointer support varies by client and is unverified.',
-    'No network calls are made from this screen.',
+    'The gateway reports host availability. Moonlight handles the session.',
   ],
 })

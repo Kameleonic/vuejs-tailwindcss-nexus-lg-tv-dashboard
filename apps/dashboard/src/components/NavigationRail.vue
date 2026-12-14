@@ -1,29 +1,32 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
+import HomeIcon from './HomeIcon.vue'
 
 interface RailItem {
   key: string
   label: string
-  icon: string
   to: { path: string; hash?: string }
 }
 
 const route = useRoute()
 const items: readonly RailItem[] = [
-  { key: 'now', label: 'Now', icon: '◈', to: { path: '/', hash: '#now' } },
-  { key: 'services', label: 'Services', icon: '▥', to: { path: '/', hash: '#services' } },
-  { key: 'activity', label: 'Activity', icon: '≋', to: { path: '/', hash: '#activity' } },
-  { key: 'library', label: 'Library', icon: '▤', to: { path: '/library' } },
-  { key: 'tv', label: 'Live TV', icon: '▶', to: { path: '/tv' } },
-  { key: 'doorbell', label: 'Doorbell', icon: '◉', to: { path: '/doorbell' } },
-  { key: 'gaming', label: 'Gaming', icon: '◆', to: { path: '/gaming' } },
-  { key: 'desktop', label: 'Desktop', icon: '▢', to: { path: '/desktop' } },
-  { key: 'pair', label: 'Pair TV', icon: '⚿', to: { path: '/pair' } },
+  { key: 'home', label: 'Home', to: { path: '/', hash: '#now' } },
+  { key: 'library', label: 'Library', to: { path: '/library' } },
+  { key: 'tv', label: 'Live TV', to: { path: '/tv' } },
+  { key: 'gaming', label: 'Gaming', to: { path: '/gaming' } },
+  { key: 'doorbell', label: 'Front Door', to: { path: '/doorbell' } },
+  { key: 'desktop', label: 'Desktop', to: { path: '/desktop' } },
+  { key: 'activity', label: 'Activity', to: { path: '/', hash: '#activity' } },
+  { key: 'music', label: 'Music', to: { path: '/music' } },
+  { key: 'mission', label: 'Mission Control', to: { path: '/mission' } },
+  { key: 'pair', label: 'Settings', to: { path: '/settings' } },
 ]
 
 const emit = defineEmits<{ select: [hash: string] }>()
 
 function isCurrent(item: RailItem) {
+  if (item.key === 'tv' && route.path === '/tv/guide') return true
+  if (item.key === 'pair' && route.path.startsWith('/settings/')) return true
   if (route.path !== item.to.path) return false
   return item.to.hash === undefined || (route.hash || '#now') === item.to.hash
 }
@@ -36,37 +39,25 @@ async function select(event: MouseEvent, item: RailItem, navigate: (event: Mouse
 </script>
 
 <template>
-  <aside class="rail">
-    <div class="brand">
-      <span aria-hidden="true" class="brand-mark">N</span>
-      <span>Nexus TV</span>
+  <aside class="rail nexus-rail">
+    <div class="brand nexus-brand" aria-label="Nexus TV">
+      <HomeIcon name="brand" />
+      <span>NEXUS</span>
     </div>
-
-    <nav aria-label="Main navigation" class="rail-nav">
-      <RouterLink
-        v-for="item in items"
-        :key="item.key"
-        :to="item.to"
-        custom
-        v-slot="{ href, navigate }"
-      >
+    <nav aria-label="Main navigation" class="rail-nav nexus-nav">
+      <RouterLink v-for="item in items" :key="item.key" :to="item.to" custom v-slot="{ href, navigate }">
         <a
+          :class="{ 'nexus-settings': item.key === 'pair' }"
           :href="href"
-          :aria-current="isCurrent(item) ? 'location' : undefined"
+          :aria-current="isCurrent(item) || (item.key === 'pair' && route.path === '/pair') ? 'location' : undefined"
           data-nav-focus
           data-spatial-focus
           @click="select($event, item, navigate)"
         >
-          <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
+          <HomeIcon :name="item.key" class="nexus-nav-icon" />
           {{ item.label }}
         </a>
       </RouterLink>
     </nav>
-
-    <div class="rail-help">
-      <p><kbd>↑ ↓ ← →</kbd> Navigate</p>
-      <p><kbd>Enter</kbd> Select</p>
-      <p><kbd>Esc</kbd> Back to menu</p>
-    </div>
   </aside>
 </template>

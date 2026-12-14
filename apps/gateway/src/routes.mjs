@@ -2,21 +2,66 @@ import { buildStatusPayload, probeSunshine } from './adapters.mjs';
 import { isLoopbackRequest } from './auth.mjs';
 import { readCorsConfig } from './config.mjs';
 import { evaluateCors } from './cors.mjs';
+import { HISTORY_RANGES } from './event-history.mjs';
 import { sendError, sendJson, sendNoContent } from './http-response.mjs';
 import { HEALTH_BODY } from './mock-status.mjs';
+import { normalizeWeatherTown } from './weather.mjs';
+import { createIptvRelay } from './iptv-relay.mjs';
+import { fetchPublicMedia } from './iptv-fetch.mjs';
 
 const PLACEHOLDER_BASE = 'http://127.0.0.1';
 const MAX_JSON_BODY_BYTES = 8192;
+const IPTV_MEDIA = /^\/api\/v1\/iptv\/media\/(?:([a-f0-9]{16,64})\.m3u8|([a-f0-9]{32}))$/i;
+
+function createMediaHandler(iptv) {
+  let relay = createIptvRelay(fetchPublicMedia);
+  let revision;
+  let active = 0;
+  return async function handleMedia(match, req, res, headers) {
+    if (active >= 8) return sendError(res, 429, 'busy', 'Too many media requests.', headers);
+    active++;
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    const { signal } = controller;
+    try {
+      const current = await iptv.revision();
+      if (current !== revision) {
+        relay = createIptvRelay(fetchPublicMedia);
+        revision = current;
+      }
+      const url = match[1] && await iptv.source(match[1]);
+      if (match[1] && !url) return sendError(res, 404, 'unavailable', 'No HLS source for this channel.', headers);
+      const media = url ? await relay.start(url, { signal })
+        : await relay.read(match[2], { signal, range: req.headers.range });
+      if (signal.aborted) return;
+      res.writeHead(media.status, {
+        ...headers, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Type': media.contentType, 'Content-Length': media.body.length,
+        ...(media.contentRange ? { 'Content-Range': media.contentRange } : {}),
+      });
+      res.end(media.body);
+    } catch {
+      if (!signal.aborted) sendError(res, 502, 'iptv_media_failed', 'Stream unavailable or unsupported.', headers);
+    } finally {
+      active--;
+    }
+  };
+}
 const LIBRARY_STREAM_PATTERN = /^\/api\/v1\/library\/items\/([a-zA-Z0-9_-]+)\/stream$/;
+const DOORBELL_FEED_PATTERN = /^\/api\/v1\/doorbell\/feed\/([a-zA-Z0-9_-]+)$/;
 const PAIR_DEVICE_PATTERN = /^\/api\/v1\/pair\/devices\/([a-zA-Z0-9_-]+)$/;
 
 const ROUTE_METHODS = new Map([
   ['/health', ['GET', 'OPTIONS']],
   ['/api/v1/status', ['GET', 'OPTIONS']],
+  ['/api/v1/mission', ['GET', 'OPTIONS']],
+  ['/api/v1/iptv', ['GET', 'OPTIONS']],
+  ['/api/v1/weather', ['GET', 'OPTIONS']],
   ['/api/v1/handoff/status', ['GET', 'OPTIONS']],
   ['/api/v1/library', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/status', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/events', ['GET', 'OPTIONS']],
+  ['/api/v1/doorbell/history', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/stream/start', ['POST', 'OPTIONS']],
   ['/api/v1/doorbell/stream/stop', ['POST', 'OPTIONS']],
   ['/api/v1/doorbell/mock/ring', ['POST', 'OPTIONS']],
@@ -69,6 +114,9 @@ async function readJsonBody(req) {
  *   doorbell: ReturnType<import('./doorbell.mjs').createDoorbellController>,
  *   library: ReturnType<import('./library.mjs').createMediaLibrary>,
  *   auth: ReturnType<import('./auth.mjs').createPairingAuth>,
+ *   weather?: ReturnType<import('./weather.mjs').createWeatherService>,
+ *   missionMetrics?: ReturnType<import('./mission-metrics.mjs').createMissionMetrics>,
+ *   iptv?: ReturnType<import('./iptv.mjs').createIptvService>,
  *   isLoopbackCheck?: (req: import('node:http').IncomingMessage) => boolean
  * }} context
  */
@@ -80,9 +128,13 @@ export function createRequestHandler(context) {
     doorbell,
     library,
     auth,
+    weather,
+    missionMetrics,
+    iptv,
     isLoopbackCheck = isLoopbackRequest,
   } = context;
   const corsConfig = readCorsConfig(env);
+  const handleMedia = createMediaHandler(iptv);
 
   /**
    * @param {import('node:http').IncomingMessage} req
@@ -109,8 +161,10 @@ export function createRequestHandler(context) {
     }
 
     const streamMatch = LIBRARY_STREAM_PATTERN.exec(pathname);
+    const feedMatch = DOORBELL_FEED_PATTERN.exec(pathname);
     const pairDeviceMatch = PAIR_DEVICE_PATTERN.exec(pathname);
-    const allowedMethods = streamMatch
+    const mediaMatch = IPTV_MEDIA.exec(pathname);
+    const allowedMethods = streamMatch || feedMatch || mediaMatch
       ? ['GET', 'OPTIONS']
       : pairDeviceMatch
         ? ['DELETE', 'OPTIONS']
@@ -207,9 +261,10 @@ export function createRequestHandler(context) {
       return;
     }
 
-    // Fail-closed Bearer token enforcement when LAN auth is enabled.
+    // Fail-closed paired-token enforcement when LAN auth is enabled.
     if (auth.lanAuthRequired) {
-      const allowQueryToken = pathname === '/api/v1/doorbell/events' || Boolean(streamMatch);
+      const allowQueryToken = pathname === '/api/v1/doorbell/events'
+        || Boolean(streamMatch) || Boolean(feedMatch);
       const token = auth.extractToken(req, allowQueryToken);
       const device = auth.verifyToken(token);
       if (!device) {
@@ -219,6 +274,65 @@ export function createRequestHandler(context) {
         });
         return;
       }
+    }
+
+    if (mediaMatch) {
+      // Prevent simple cross-site requests from tuning the loopback development gateway.
+      if (!auth.lanAuthRequired && (!isLoopbackCheck(req) || req.headers['x-nexus-playback'] !== '1')) {
+        return sendError(res, 403, 'playback_forbidden', 'Open this channel in Nexus.', cors.headers);
+      }
+      return handleMedia(mediaMatch, req, res, cors.headers);
+    }
+
+    if (feedMatch) {
+      // Media is token-gated even on loopback: a <video src> cannot send a Bearer header,
+      // so a query token is accepted here and must be redacted from logs and evidence.
+      const device = auth.verifyToken(auth.extractToken(req, true));
+      if (!device) {
+        sendError(res, 401, 'unauthorized', 'Valid paired device token is required.', {
+          ...cors.headers,
+          'WWW-Authenticate': 'Bearer',
+        });
+        return;
+      }
+      doorbell.streamFeed(feedMatch[1], req, res, cors.headers, { fetchImpl });
+      return;
+    }
+
+    if (pathname === '/api/v1/weather') {
+      const query = new URL(req.url, PLACEHOLDER_BASE).searchParams;
+      const requestedTown = query.has('town') ? normalizeWeatherTown(query.get('town')) : undefined;
+      if (query.has('town') && !requestedTown) {
+        sendError(res, 400, 'bad_town', 'town must be a valid town name up to 80 characters.', cors.headers);
+        return;
+      }
+      const current = await weather?.getCurrent(requestedTown);
+      if (!current) {
+        sendError(res, 503, 'weather_unavailable', 'Weather is not configured or is temporarily unavailable.', cors.headers);
+        return;
+      }
+      sendJson(res, 200, current, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/iptv') {
+      try {
+        const data = await iptv.snapshot();
+        sendJson(res, 200, data ?? { importedAt: null, channels: [], programmeCount: 0, guideEnd: null }, cors.headers);
+      } catch {
+        sendError(res, 503, 'iptv_unavailable', 'The local TV guide could not be read.', cors.headers);
+      }
+      return;
+    }
+
+    if (pathname === '/api/v1/mission') {
+      const snapshot = await missionMetrics?.getSnapshot();
+      if (!snapshot) {
+        sendError(res, 503, 'mission_unavailable', 'Gateway host metrics are unavailable.', cors.headers);
+        return;
+      }
+      sendJson(res, 200, snapshot, cors.headers);
+      return;
     }
 
     if (streamMatch) {
@@ -260,6 +374,22 @@ export function createRequestHandler(context) {
 
     if (pathname === '/api/v1/doorbell/events') {
       doorbell.subscribeEvents(req, res, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/doorbell/history') {
+      const query = new URL(req.url, 'http://127.0.0.1').searchParams;
+      const range = query.get('range') ?? 'today';
+      const limit = Number(query.get('limit') ?? 200);
+      if (!HISTORY_RANGES.includes(range)) {
+        sendError(res, 400, 'bad_range', 'range must be today, 7d or 30d.', cors.headers);
+        return;
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+        sendError(res, 400, 'bad_limit', 'limit must be a whole number from 1 to 1000.', cors.headers);
+        return;
+      }
+      sendJson(res, 200, doorbell.getHistory({ range, limit }), cors.headers);
       return;
     }
 

@@ -1,4 +1,7 @@
 import http from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createIptvService } from './iptv.mjs';
 import { createPairingAuth } from './auth.mjs';
 import {
   GATEWAY_HOST,
@@ -8,8 +11,11 @@ import {
   readGatewayHost,
 } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
-import { sendError } from './http-response.mjs';
+import { createEventHistory } from './event-history.mjs';
+import { redactForLog, sendError } from './http-response.mjs';
 import { createMediaLibrary } from './library.mjs';
+import { createMissionMetrics } from './mission-metrics.mjs';
+import { createWeatherService } from './weather.mjs';
 import { createRequestHandler } from './routes.mjs';
 
 /**
@@ -33,13 +39,17 @@ export function createGatewayServer(options = {}) {
   const storePath = options.authStorePath ?? readAuthStorePath(env);
   const auth = createPairingAuth({ lanAuthRequired, storePath });
   const doorbellConfig = readDoorbellConfig(env);
+  const eventHistory = options.eventHistory ?? createEventHistory({ filePath: options.eventHistoryPath ?? null });
   const doorbell = createDoorbellController({
     ...doorbellConfig,
+    eventHistory,
     maxStreamSeconds: options.maxStreamSeconds ?? doorbellConfig.maxStreamSeconds,
     wakeDelayMs: options.wakeDelayMs,
     createWebSocket: options.createWebSocket,
   });
   const library = createMediaLibrary({ mediaRoot: env.NEXUS_MEDIA_ROOT });
+  const weather = createWeatherService({ env, fetchImpl: options.fetchImpl, timeoutMs: 5000 });
+  const missionMetrics = createMissionMetrics();
 
   const handleRequest = createRequestHandler({
     env,
@@ -48,12 +58,15 @@ export function createGatewayServer(options = {}) {
     doorbell,
     library,
     auth,
+    weather,
+    missionMetrics,
+    iptv: createIptvService(env.NEXUS_IPTV_FILE?.trim() || join(homedir(), '.nexus-tv', 'iptv.json')),
     isLoopbackCheck: options.isLoopbackCheck,
   });
 
   const server = http.createServer((req, res) => {
     Promise.resolve(handleRequest(req, res)).catch((error) => {
-      console.error('Nexus gateway request failed:', error);
+      console.error('Nexus gateway request failed:', redactForLog(error));
       if (res.headersSent) {
         res.destroy();
         return;

@@ -1,0 +1,121 @@
+.dashboard.nexus-screen {
+  --screen-gutter: clamp(20px, 2.05vw, 40px);
+  --screen-panel: #0b192d;
+  --screen-border: #324962;
+  --screen-ink: #f6f7fc;
+  min-height: 100vh;
+  padding: 0 var(--screen-gutter) 36px;
+  background: #030916;
+  color: var(--screen-ink);
+}
+
+.nexus-screen [data-spatial-focus]:focus-visible {
+  outline-color: var(--home-accent);
+}
+
+.screen-header {
+  --screen-art: url('./assets/home.png');
+  --screen-art-elevation: 47%;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: clamp(165px, 15vw, 290px);
+  margin: 0 calc(-1 * var(--screen-gutter)) clamp(18px, 1.45vw, 28px);
+  padding: clamp(12px, 1.1vw, 22px) var(--screen-gutter) clamp(18px, 2vw, 38px);
+  overflow: hidden;
+  background: #071225;
+}
+
+.screen-header[data-art='library'] { --screen-art: url('./assets/library.png'); --screen-art-elevation: 56%; }
+.screen-header[data-art='tv'] { --screen-art: url('./assets/tv.png'); --screen-art-elevation: 43%; }
+.screen-header[data-art='gaming'] { --screen-art: url('./assets/afterlight.png'); --screen-art-elevation: 51%; }
+.screen-header[data-art='desktop'] { --screen-art: url('./assets/aurora.png'); --screen-art-elevation: 46%; }
+
+.screen-header-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(0deg, #030916 0%, transparent 38%),
+    linear-gradient(90deg, #081224 17%, #081224d9 28%, transparent 52%, transparent 66%, #071225 80%),
+    var(--screen-art) 10% var(--screen-art-elevation) / 78% auto no-repeat;
+}
+
+.screen-header-stars,
+.screen-header-glints {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 52% 20%, #b4ebff 0, transparent 2px),
+    radial-gradient(circle at 62% 45%, #60ecde 0, transparent 3px),
+    radial-gradient(circle at 77% 58%, #d5faff 0, transparent 2px),
+    radial-gradient(circle at 89% 22%, #fad8ff 0, transparent 4px),
+    radial-gradient(circle at 94% 53%, #ecc6ff 0, transparent 2px);
+  opacity: .35;
+  animation: screen-glints 7s ease-in-out infinite alternate;
+}
+
+.screen-header-stars {
+  background:
+    radial-gradient(circle at 48% 15%, #ddfaff 0, transparent 1.5px),
+    radial-gradient(circle at 62% 30%, #aee4fd 0, transparent 2.5px),
+    radial-gradient(circle at 73% 22%, #88e6fa 0, transparent 2px),
+    radial-gradient(circle at 91% 36%, #bff4ff 0, transparent 1.5px);
+  animation: screen-drift 14s ease-in-out infinite alternate;
+}
+
+@keyframes screen-drift { to { transform: translate(-1.8%, 5%); opacity: .75; } }
+@keyframes screen-glints { from { opacity: .18; } to { opacity: .82; } }
+
+.screen-header-weather {
+  align-self: flex-end;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #040b1bd9;
+}
+
+.screen-header-title {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: clamp(12px, 1.2vw, 24px);
+  max-width: 100%;
+}
+
+.screen-header-title svg {
+  flex-shrink: 0;
+  width: clamp(34px, 3.3vw, 64px);
+  color: var(--home-accent);
+  filter: drop-shadow(0 0 9px #00f1dc65);
+}
+
+.screen-header-title h1 {
+  font-size: clamp(34px, 4.15vw, 80px);
+  font-weight: 760;
+  line-height: 1.04;
+  letter-spacing: -.04em;
+  text-shadow: 0 3px 18px #030916;
+}
+
+.screen-header-title h1:focus-visible {
+  outline: none;
+  text-decoration: underline #47dccc99;
+  text-decoration-thickness: 2px;
+  text-underline-offset: .17em;
+}
+
+@media (max-width: 700px) {
+  .dashboard.nexus-screen { --screen-gutter: 16px; margin-left: 0; }
+  .screen-header { min-height: 147px; }
+  .screen-header-art {
+    background-position: center, center, 86% var(--screen-art-elevation);
+    background-size: auto, auto, auto 130%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-header-stars, .screen-header-glints { animation: none; }
+}

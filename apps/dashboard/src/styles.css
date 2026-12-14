@@ -416,11 +416,235 @@ progress::-moz-progress-bar { background: var(--teal); }
 .doorbell-meta dt { color: var(--muted); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.08em; }
 .doorbell-meta dd { margin-top: 4px; color: #eaf0ef; font-weight: 500; }
 
-.doorbell-video {
+/* Battery: a slim track whose fill follows the reported percentage; colour tracks the level. */
+.battery-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: 6px;
+  vertical-align: middle;
+  --battery-color: var(--teal);
+}
+.battery-meter[data-level='mid'] { --battery-color: #f2c46d; }
+.battery-meter[data-level='low'] { --battery-color: #ff7b72; }
+.battery-meter-track {
+  position: relative;
+  width: 64px;
+  height: 14px;
+  padding: 2px;
+  border: 1px solid #3f6f68;
+  border-radius: 5px;
+  background: #0c181d;
+  box-sizing: border-box;
+}
+.battery-meter-track::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 3px;
+  width: 3px;
+  height: 6px;
+  border-radius: 0 2px 2px 0;
+  background: #3f6f68;
+}
+.battery-meter-fill {
+  display: block;
+  width: var(--battery-fill, 0%);
+  height: 100%;
+  border-radius: 3px;
+  background: var(--battery-color);
+  transition: width 0.4s ease;
+}
+.battery-meter-value { font-variant-numeric: tabular-nums; color: var(--battery-color); font-weight: 600; }
+.battery-charging {
+  margin-left: 10px;
+  padding: 2px 10px;
+  border: 1px solid #3f6f68;
+  border-radius: 9999px;
+  color: var(--teal);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.battery-unknown { color: var(--muted); font-weight: 400; }
+@media (prefers-reduced-motion: reduce) {
+  .battery-meter-fill { transition: none; }
+}
+
+/* Event History: recent doorbell events under the live feed, newest first. */
+.doorbell-history { margin-top: 28px; }
+.doorbell-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.doorbell-history h2 { margin: 0; font-size: 1.1rem; color: #eaf0ef; font-weight: 600; }
+.history-range { display: flex; gap: 8px; }
+.history-range-button {
+  padding: 6px 14px;
+  border: 1px solid #3f6f68;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.history-range-button[aria-pressed='true'],
+.history-range-button:focus-visible {
+  color: #0c181d;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+.history-scroll { max-height: 320px; overflow-y: auto; border: 1px solid #1f3a40; border-radius: 10px; }
+.history-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.history-caption { text-align: left; padding: 0; height: 1px; width: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.history-table th {
+  position: sticky;
+  top: 0;
+  background: #0c181d;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid #1f3a40;
+}
+.history-table td { padding: 8px 12px; border-bottom: 1px solid #14262b; color: #eaf0ef; }
+.history-table tbody tr:last-child td { border-bottom: 0; }
+.history-table time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-type {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  border: 1px solid #3f6f68;
+  color: var(--teal);
+  font-size: 0.85em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.history-type[data-type='ring'] { color: #f2c46d; border-color: #7a6431; }
+.history-type[data-type='stream_stopped'] { color: var(--muted); border-color: #2c4a4f; }
+.history-detail { color: var(--muted); }
+.history-empty, .history-footnote { color: var(--muted); font-size: 0.9rem; margin: 10px 0 0; }
+
+
+/* Idle state: a camera "thumbnail" card with a play glyph and the status text. */
+.doorbell-thumb {
+  position: relative;
   width: 100%;
-  max-height: 54vh;
+  max-width: 960px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: clamp(20px, 2.6vw, 40px);
+  border: 1px solid #2c3e43;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(140, 222, 207, 0.12), transparent 60%),
+    linear-gradient(180deg, #16262d 0%, #0a1317 100%);
+  box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.8);
+}
+.doorbell-thumb::before,
+.doorbell-thumb::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+.doorbell-thumb::after {
+  left: 50%;
+  top: 50%;
+  width: 76px;
+  height: 76px;
+  margin: -38px 0 0 -38px;
+  border-radius: 9999px;
+  border: 1px solid rgba(140, 222, 207, 0.5);
+  background: rgba(140, 222, 207, 0.12);
+}
+.doorbell-thumb::before {
+  left: calc(50% + 4px);
+  top: 50%;
+  margin-top: -13px;
+  border-left: 22px solid var(--teal);
+  border-top: 13px solid transparent;
+  border-bottom: 13px solid transparent;
+}
+.doorbell-thumb .doorbell-stage-title { margin-top: 6px; }
+
+/* Live state: the video fills a 16:9 frame; loading and error layers sit on top until playback. */
+.doorbell-live-feed.has-video {
+  padding: 14px;
+  border-color: #2c3e43;
+  background: #070d10;
+  box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.8);
+}
+.doorbell-live-feed.has-video .doorbell-live-bar { margin-bottom: 12px; }
+.doorbell-camera {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
   border-radius: 12px;
   background: #000;
+}
+.doorbell-camera video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.doorbell-camera-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: radial-gradient(ellipse at 50% 35%, #1b3038 0%, #0a1317 70%);
+  color: var(--muted);
+  font-size: clamp(14px, 1vw, 18px);
+  text-align: center;
+}
+.doorbell-camera-layer.is-error { color: #ffb4ab; }
+.doorbell-spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 3px solid rgba(140, 222, 207, 0.18);
+  border-top-color: var(--teal);
+  animation: doorbell-spin 0.9s linear infinite;
+}
+@keyframes doorbell-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .doorbell-spinner { animation-duration: 3s; }
+}
+
+.live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.live-dot::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: #ff7b72;
+  box-shadow: 0 0 0 0 rgba(255, 123, 114, 0.6);
+  animation: doorbell-pulse 1.6s ease-out infinite;
+}
+@keyframes doorbell-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 123, 114, 0.55); }
+  100% { box-shadow: 0 0 0 10px rgba(255, 123, 114, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::before { animation: none; }
 }
 
 .detail-actions {

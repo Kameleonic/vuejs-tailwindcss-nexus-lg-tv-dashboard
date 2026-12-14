@@ -1,85 +1,49 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
 import type { DashboardSnapshot } from '../data/dashboard'
+import HomeIcon from './HomeIcon.vue'
 
 defineProps<{
   media?: DashboardSnapshot['featuredMedia']
-  dataMode?: 'live' | 'sample'
 }>()
-const router = useRouter()
 const expanded = ref(false)
 </script>
 
 <template>
-  <section aria-labelledby="now" class="feature">
-    <div class="feature-art" aria-hidden="true"></div>
-    <div class="feature-content">
-      <h2 id="now" tabindex="-1" class="section-label">Now</h2>
-      <template v-if="media && dataMode === 'live'">
-        <p class="feature-title">{{ media.title }}</p>
-        <p class="feature-description">{{ media.subtitle }}</p>
-        <div class="detail-actions">
-          <button
-            type="button"
-            class="feature-button"
-            data-spatial-focus
-            @click="router.push('/library')"
-          >
-            Open in Library
-          </button>
-          <button
-            type="button"
-            class="refresh-button detail-secondary-btn"
-            data-spatial-focus
-            @click="router.push({ path: '/doorbell', query: { autoplay: '1' } })"
-          >
-            Doorbell Live View
-          </button>
-        </div>
-      </template>
-      <template v-else-if="dataMode === 'live'">
-        <p class="feature-title">Nexus Home Ready</p>
-        <p class="feature-description">
-          Connected to local gateway. Launch Front Door Live View or browse your Media Library.
-        </p>
-        <div class="detail-actions">
-          <button
-            type="button"
-            class="feature-button"
-            data-spatial-focus
-            @click="router.push({ path: '/doorbell', query: { autoplay: '1' } })"
-          >
-            Doorbell Live View
-          </button>
-          <button
-            type="button"
-            class="refresh-button detail-secondary-btn"
-            data-spatial-focus
-            @click="router.push('/library')"
-          >
-            Media Library
-          </button>
-        </div>
-      </template>
-      <template v-else-if="media">
-        <p class="feature-title">{{ media.title }}</p>
-        <p class="feature-description">{{ media.subtitle }}</p>
-        <button
-          type="button"
-          class="feature-button"
-          data-spatial-focus
-          :aria-expanded="expanded"
-          aria-controls="preview-details"
-          @click="expanded = !expanded"
-        >
-          {{ expanded ? 'Hide sample details' : 'Sample details' }}
-        </button>
-        <p v-show="expanded" id="preview-details" class="feature-note">
-          Featured media preview. Playback is unavailable in the simulator.
-        </p>
-      </template>
-      <p v-else class="feature-title">No featured media</p>
+  <section aria-labelledby="now" class="home-feature">
+    <div class="home-media-heading">
+      <h2 id="now" tabindex="-1" class="home-feature-label">Now featured</h2>
+      <span v-if="!media" class="home-sample-label">Sample media</span>
     </div>
+    <template v-if="!media">
+      <p class="home-feature-title">Neon Horizon</p>
+      <p class="home-feature-description"><span>Sci-Fi</span><span>2026</span><span>1h 48m</span></p>
+    </template>
+    <template v-else>
+      <p class="home-feature-title">{{ media.title }}</p>
+      <p class="home-feature-description">{{ media.subtitle }}</p>
+    </template>
+    <div class="home-feature-actions">
+      <RouterLink to="/library" class="home-feature-primary" data-spatial-focus>
+        <HomeIcon name="play" /> {{ media ? 'Open in Library' : 'Open Library' }}
+      </RouterLink>
+      <button
+        v-if="!media"
+        type="button"
+        class="home-feature-secondary"
+        data-spatial-focus
+        :aria-expanded="expanded"
+        aria-controls="preview-details"
+        @click="expanded = !expanded"
+      >
+        <HomeIcon name="info" /> {{ expanded ? 'Hide details' : 'Details' }}
+      </button>
+      <RouterLink v-else :to="{ path: '/doorbell', query: { autoplay: '1' } }" class="home-feature-secondary" data-spatial-focus>
+        <HomeIcon name="doorbell" /> Doorbell Live View
+      </RouterLink>
+    </div>
+    <p v-if="!media" v-show="expanded" id="preview-details" class="home-feature-note">
+      This preview is for display only. Open Library to browse playable titles.
+    </p>
   </section>
 </template>

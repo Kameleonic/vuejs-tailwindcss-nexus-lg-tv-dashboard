@@ -1,0 +1,63 @@
+.dashboard.wx {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  background: linear-gradient(#050c20a8,#04122bea 72%,#030916),url('../assets/home.png') center/cover;
+  color: #f6faff;
+  padding: 2.5vw;
+  font-size: clamp(15px,1.23vw,26px);
+}
+.wx .living-sky { z-index:-1 }
+.wx header,.wx footer,.wx-current,.wx-times,.wx-settings {display:flex;align-items:center;justify-content:space-between;gap:.6em}
+.wx h1 {font-weight:750; font-size:2.65em; letter-spacing:-.04em; line-height:1.15}
+.wx h1::before {content:'';display:inline-block;width:1em;height:.12em;background:var(--appearance-secondary);vertical-align:middle;margin-right:.4em}
+.wx header p {margin-top:.5em}
+.wx .wx-settings,.wx footer a {color:#d2e7ff; padding:.55em .85em;border-radius:.6em;background:#081932dd}
+.wx-settings svg {width:1.25em;color:var(--home-accent)}
+.wx-overview,.wx-week button {border:1px solid #41658a;border-radius:1em;background:linear-gradient(145deg,#122941e8,#030d22eb)}
+.wx-overview {display:grid;grid-template-columns: 4fr 6fr;gap:2vw;margin:1.6vw 0;padding:1.6vw;align-items:center}
+.wx-current {justify-content:center;gap:1em}
+.wx-current strong {font-size:4.8em;line-height:1.05}
+.wx h2 {font-size:1.35em;font-weight:650}
+.wx-symbol {width:4.2em;color:var(--home-accent);filter:drop-shadow(0 0 .4em #27e5ff8a)}
+.wx-current .wx-symbol {width:40%}
+.wx dl {display:grid;grid-template-columns:1fr 1fr;gap:.6em;margin-top:1em;text-align:center}
+.wx dt,.wx-graph p {color:#accaeb;font-size:.91em}
+.wx dd {font-size:1.15em;font-weight:650}
+.wx-graph {text-align:center;border-left:1px solid #304d69;padding-left:2vw}
+.wx-graph svg {width:100%;margin:.35em 0}
+.wx-times {color:#94e6ff;margin:.75em 0;font-variant-numeric:tabular-nums}
+.wx-times b {display:block;color:white;font-size:1.25em}
+.wx-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.8vw}
+.wx-week button {display:grid;justify-items:center;align-content:start;gap:.3em;padding:1em .1em;color:white;font-weight:650;transition:border-color .18s,background .18s}
+.wx-week button[aria-pressed=true] {border-color:var(--home-accent);background:#113452}
+.wx-week small,.wx-week em {font-weight:400;color:#c3ddf9;font-style:normal}
+.wx-week span {font-size:1.2em}
+.wx footer {margin-top:1.35em;font-size:.9em}
+.wx :focus-visible {outline:3px solid var(--home-accent);outline-offset:3px}
+@keyframes drops {from {transform:translateY(-3px);opacity:.35} to {transform:translateY(3px);opacity:1}}
+@keyframes float-cloud {to {transform:translateY(-4px)}}
+@media (prefers-reduced-motion:no-preference) {
+  .wx-drops {animation:drops 1s ease-in-out infinite alternate}
+  .wx-current .wx-symbol {animation:float-cloud 4s ease-in-out infinite alternate}
+}
+@media (max-width:1100px) {
+  .wx-week {grid-template-columns:repeat(4,1fr);gap:12px}
+  .wx-overview {grid-template-columns:1fr}
+  .wx-current .wx-symbol {max-width:130px}
+  .wx dl {grid-template-columns:repeat(4,1fr)}
+  .wx-graph {padding:1em 0;border:none}
+}
+@media (max-width:700px){
+  .wx header {flex-wrap:wrap}
+  .wx h1 {font-size:1.7em}
+  .wx-week {grid-template-columns:repeat(2,1fr)}
+  .wx-times {font-size: .8em;gap:0}
+  .wx dl {grid-template-columns:1fr 1fr}
+}
+.wx-interval {display:flex;align-items:center;justify-content:space-between}
+.wx-interval button {width:2em;font-size:1.4em;color:var(--home-accent);border-radius:.4em;background:#182d47}
+.wx .living-sky {mask-image:linear-gradient(90deg,transparent,#000 50%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 50%)}
+.wx-week button:hover {background:#17365b}
+.wx-week small {overflow-wrap:anywhere}
+.wx header p {color:#c2d7ed}

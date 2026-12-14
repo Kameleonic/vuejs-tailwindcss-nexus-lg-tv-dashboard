@@ -16,12 +16,32 @@ export interface DoorbellSession {
 
 export interface DoorbellStatus {
   model: string
-  mode: 'mock' | 'eufy'
+  mode: 'mock' | 'eufy' | 'bridge'
   state: DoorbellState
   powerMode: string
   batteryPercent: number | null
+  batteryCharging?: boolean | null
+  batteryUpdatedAt?: string | null
   lastEvent: { type: string; reason?: string; at: string } | null
   session: DoorbellSession | null
+}
+
+export type HistoryRange = 'today' | '7d' | '30d'
+
+export interface DoorbellHistoryEvent {
+  id: string
+  type: string
+  at: string
+  reason?: string
+  sessionId?: string
+  message?: string
+}
+
+export interface DoorbellHistory {
+  range: HistoryRange
+  since: string
+  total: number
+  events: DoorbellHistoryEvent[]
 }
 
 export interface RingBannerState {
@@ -80,6 +100,41 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   const gatewayReachable = ref(false)
   const remainingSeconds = ref(0)
   const sseConnected = ref(false)
+  const historyRange = ref<HistoryRange>('today')
+  const history = ref<DoorbellHistoryEvent[]>([])
+  const historyTotal = ref(0)
+  const historyLoading = ref(false)
+  let historyTimer: ReturnType<typeof setTimeout> | null = null
+
+  async function loadHistory(range: HistoryRange = historyRange.value, fetchImpl: typeof fetch = globalThis.fetch) {
+    historyRange.value = range
+    const auth = useGatewayAuthStore()
+    historyLoading.value = true
+    try {
+      const data = await fetchJsonWithTimeout<DoorbellHistory>(
+        auth.apiUrl(`/api/v1/doorbell/history?range=${range}&limit=200`),
+        'GET',
+        fetchImpl,
+        auth.authHeaders(),
+      )
+      // Ignore a response that arrives after the user has picked a different range.
+      if (data && historyRange.value === range) {
+        history.value = data.events
+        historyTotal.value = data.total
+      }
+    } finally {
+      historyLoading.value = false
+    }
+  }
+
+  // Live events arrive in bursts (a ring can stream several stages at once); refresh once.
+  function scheduleHistoryRefresh() {
+    if (historyTimer) clearTimeout(historyTimer)
+    historyTimer = setTimeout(() => {
+      historyTimer = null
+      void loadHistory()
+    }, 300)
+  }
   const ringBanner = ref<RingBannerState>({
     visible: false,
     message: 'Front Door Ringing — Press OK to View Live',
@@ -171,6 +226,23 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     return data
   }
 
+  // A SSE error has no HTTP status; probe a token-gated route so a real 401 marks
+  // the pairing revoked while an ordinary network drop only marks it offline.
+  function classifyAuthStatus(fetchImpl: typeof fetch = globalThis.fetch) {
+    const auth = useGatewayAuthStore()
+    void fetchJsonWithTimeout<Record<string, unknown>>(
+      auth.apiUrl('/api/v1/doorbell/status'),
+      'GET',
+      fetchImpl,
+      auth.authHeaders(),
+      REQUEST_TIMEOUT_MS,
+      {
+        onHttpStatus: (code) => auth.reportHttpStatus(code),
+        onNetworkError: () => auth.reportNetworkError(),
+      },
+    )
+  }
+
   async function startLive(fetchImpl: typeof fetch = globalThis.fetch) {
     if (busy.value) return status.value.session
     busy.value = true
@@ -185,6 +257,10 @@ export const useDoorbellStore = defineStore('doorbell', () => {
         fetchImpl,
         auth.authHeaders(),
         5000,
+        {
+          onHttpStatus: (code) => auth.reportHttpStatus(code),
+          onNetworkError: () => auth.reportNetworkError(),
+        },
       )
       if (!session || !session.sessionId) {
         gatewayReachable.value = false
@@ -214,6 +290,11 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       'POST',
       fetchImpl,
       auth.authHeaders(),
+      REQUEST_TIMEOUT_MS,
+      {
+        onHttpStatus: (code) => auth.reportHttpStatus(code),
+        onNetworkError: () => auth.reportNetworkError(),
+      },
     )
     status.value = {
       ...status.value,
@@ -253,6 +334,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       }
       source.onerror = () => {
         sseConnected.value = false
+        classifyAuthStatus()
       }
       source.addEventListener('status', (ev) => {
         try {
@@ -288,6 +370,9 @@ export const useDoorbellStore = defineStore('doorbell', () => {
         remainingSeconds.value = 0
         status.value = { ...status.value, state: 'sleeping', session: null }
       })
+      for (const name of ['ring', 'motion', 'stream_waking', 'stream_live', 'stream_stopped']) {
+        source.addEventListener(name, scheduleHistoryRefresh)
+      }
     } catch {
       sseConnected.value = false
     }
@@ -295,6 +380,10 @@ export const useDoorbellStore = defineStore('doorbell', () => {
 
   function disconnectEvents() {
     stopCountdown()
+    if (historyTimer) {
+      clearTimeout(historyTimer)
+      historyTimer = null
+    }
     dismissRingBanner()
     if (eventSource) {
       eventSource.close()
@@ -312,6 +401,11 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     ringBanner,
     isLive,
     isWaking,
+    history,
+    historyRange,
+    historyTotal,
+    historyLoading,
+    loadHistory,
     fetchStatus,
     startLive,
     stopLive,
@@ -320,5 +414,6 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     handleRingEvent,
     connectEvents,
     disconnectEvents,
+    classifyAuthStatus,
   }
 })

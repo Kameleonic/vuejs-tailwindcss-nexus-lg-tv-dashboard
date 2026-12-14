@@ -1,0 +1,248 @@
+.home-support {
+  --support-blue: #63c7ff;
+  --support-pink: #f59bda;
+  --support-border: #31465d;
+  --support-muted: #aebfd2;
+  margin-top: clamp(42px, 4vw, 76px);
+}
+
+.home-support-bar, .home-support-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 22px;
+  flex-wrap: wrap;
+}
+
+.home-support-bar {
+  padding-bottom: clamp(13px, 1vw, 20px);
+  margin-bottom: clamp(12px, 1vw, 20px);
+  border-bottom: 1px solid var(--support-border);
+}
+
+.home-support-bar h2 {
+  font-size: clamp(24px, 1.95vw, 38px);
+  font-weight: 720;
+  letter-spacing: -.025em;
+}
+
+.home-support .home-support-controls { flex-wrap: wrap; margin: 0; }
+.home-support .refresh-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .52em;
+  min-height: clamp(38px, 2.75vw, 52px);
+  padding: 0 .9em;
+  border: 1px solid #46647a;
+  background: #0d1c2c;
+  color: #e6f3ff;
+}
+.home-support .refresh-button:not([aria-disabled='true']):hover { background: #1b394e; }
+.home-support .refresh-button[aria-disabled='true'] { opacity: .65; cursor: wait; }
+.home-support .refresh-button svg,
+.home-support .snapshot-time svg { width: 1.16em; flex: none; color: var(--support-blue); }
+.home-support [data-spatial-focus]:focus-visible {
+  outline: 3px solid var(--home-accent);
+  outline-offset: 4px;
+  box-shadow: 0 0 19px #00f1dc46;
+}
+
+.home-support .connection-hint {
+  margin: 0 0 clamp(12px, 1vw, 20px);
+  padding: .65em .95em;
+  border-color: #695740;
+  background: #1e1b20;
+  color: #ffdfaa;
+}
+.home-support .connection-hint span { display: inline-flex; align-items: center; gap: .6em; }
+.home-support .connection-hint svg { width: 1.35em; flex: none; }
+.home-support .connection-hint-revoked { border-color: #8a5069; background: #281529; color: #ffd0e1; }
+
+.home-support .support-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(13px, 1.3vw, 24px);
+  margin-top: 0;
+}
+.home-monitor {
+  min-width: 0;
+  padding: clamp(16px, 1.4vw, 27px);
+  border: 1px solid var(--support-border);
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 0% 0%, #0e2b3a 0%, transparent 53%), linear-gradient(145deg, #101e30, #091422);
+}
+.home-monitor.home-activity {
+  background: radial-gradient(ellipse at 0% 0%, #22213d 0%, transparent 53%), linear-gradient(145deg, #101e30, #091422);
+}
+.home-monitor h2 {
+  display: flex;
+  align-items: center;
+  gap: .52em;
+  margin-bottom: .6em;
+  border-radius: 5px;
+}
+.home-monitor h2:hover, .home-support .list-heading:hover { background: transparent; color: inherit; }
+.home-monitor h2 svg { width: 1.24em; flex: none; color: var(--home-accent); }
+.home-activity h2 svg { color: var(--support-pink); }
+.home-monitor .service-list { grid-template-columns: minmax(0, 1fr); }
+.home-monitor .service-item, .home-monitor .activity-item, .home-monitor-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px 14px;
+  min-height: clamp(38px, 2.83vw, 56px);
+  padding: .44em 0;
+  border-top-color: #2b3d50;
+  font-size: clamp(14px, 1.04vw, 21px);
+  overflow-wrap: anywhere;
+}
+.home-monitor .service-item:first-child, .home-monitor .activity-item:first-child, .home-monitor-empty { border-top: 1px solid #2b3d50; }
+.home-monitor-empty { color: var(--support-muted); }
+.home-monitor .service-state {
+  flex: none;
+  margin-top: 0;
+  padding: .16em .62em;
+  border: 1px solid #3d5266;
+  border-radius: 999px;
+  color: #cad8e5;
+}
+.home-monitor .service-state[data-state='available'] { color: #89ffe5; border-color: #2d756d; }
+.home-monitor .service-state[data-state='offline'] { color: #ffc68e; border-color: #775744; }
+.home-monitor .service-state::before { margin-right: .32em; }
+.home-monitor .activity-item .home-job-label { color: #f6f7fc; text-align: left; }
+.home-activity-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .4em;
+  min-height: clamp(90px, 7.8vw, 149px);
+  padding: .8em 0 .35em;
+  border-top: 1px solid #2b3d50;
+  color: var(--support-muted);
+  font-size: clamp(14px, 1.04vw, 21px);
+  text-align: center;
+}
+.home-activity-empty svg {
+  width: 100%;
+  height: clamp(32px, 3.4vw, 65px);
+  fill: none;
+  stroke: var(--support-pink);
+  stroke-width: 1;
+  opacity: .56;
+  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+}
+.home-activity-empty path { vector-effect: non-scaling-stroke; }
+.home-activity-empty path:nth-child(2) { stroke: var(--support-blue); }
+.home-activity-empty path:nth-child(3) { stroke: #8175ea; opacity: .56; }
+.home-job-progress {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .35em;
+  width: clamp(78px, 10vw, 190px);
+  flex-shrink: 0;
+}
+.home-job-progress progress { width: 0; flex: 1; }
+.home-job-progress progress::-webkit-progress-value { background: var(--support-pink); }
+.home-job-progress progress::-moz-progress-bar { background: var(--support-pink); }
+
+.home-support .doorbell-summary-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(98px, 7.4vw, 144px);
+  margin-top: clamp(13px, 1.3vw, 24px);
+  border: 1px solid #3a576b;
+  border-radius: 17px;
+  background: linear-gradient(120deg, #102d3c, #111c33 60%, #2f193c);
+}
+.home-doorbell-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 65%;
+  height: 100%;
+  fill: none;
+  stroke: #34dbef;
+  stroke-width: 1;
+  opacity: .22;
+  pointer-events: none;
+}
+.home-doorbell-art path + path { stroke: #f78aea; }
+.home-doorbell-label { display: flex; align-items: center; gap: clamp(12px, 1.1vw, 21px); }
+.home-doorbell-label > div { min-width: 0; }
+.home-doorbell-icon {
+  width: clamp(42px, 3.2vw, 62px);
+  height: clamp(42px, 3.2vw, 62px);
+  flex: none;
+  padding: 8px;
+  border: 1px solid #397888;
+  border-radius: 12px;
+  background: #052029;
+  color: var(--home-accent);
+}
+.home-doorbell-label h2 { font-size: clamp(18px, 1.42vw, 28px); font-weight: 670; }
+.home-doorbell-label h2 span { font-size: .7em; font-weight: 500; color: var(--support-muted); }
+.home-doorbell-label .doorbell-summary-state { margin-top: 1px; font-size: clamp(13px, .95vw, 19px); }
+.home-doorbell-state { color: #c9dcf6; }
+.home-doorbell-state::before { content: '•'; margin-right: .4em; }
+.home-doorbell-state[data-state='live'], .home-doorbell-state[data-state='ringing'] { color: #92ffe6; }
+.home-doorbell-state[data-state='offline'] { color: #ffc68e; }
+.home-support .doorbell-summary-btn {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  min-height: 44px;
+  padding: 0 .9em;
+  border: 1px solid #6bece0;
+  background: #133c45;
+  color: #dcfff9;
+  font-size: clamp(15px, 1.05vw, 21px);
+}
+.home-support .doorbell-summary-btn:hover { background: #1b565f; }
+.home-support .doorbell-summary-btn svg { width: 1.1em; color: var(--home-accent); }
+
+.home-support .capability-section { margin-top: clamp(24px, 2.05vw, 39px); }
+.home-support .list-heading { width: fit-content; margin-bottom: 3px; border-radius: 5px; }
+.home-support .capability-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(9px, .87vw, 17px);
+}
+.home-support .capability-card {
+  min-width: 0;
+  padding: clamp(12px, 1.15vw, 23px);
+  border-color: var(--support-border);
+  background: linear-gradient(145deg, #101f32, #0a1523);
+}
+.home-support .capability-label {
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  color: #dbe9f3;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.home-support .capability-label svg { width: 1.5em; flex: none; color: var(--support-blue); }
+.home-support .capability-card:nth-child(2) svg { color: var(--support-pink); }
+.home-support .capability-card:nth-child(3) svg { color: var(--home-accent); }
+.home-support .capability-state { margin-top: .25em; font-size: clamp(16px, 1.13vw, 22px); }
+.home-support .capability-note { margin-top: .27em; line-height: 1.35; }
+
+.home-support-footer {
+  margin-top: clamp(16px, 1.6vw, 30px);
+  padding-top: clamp(11px, 1.1vw, 21px);
+  border-top: 1px solid var(--support-border);
+}
+.home-support .snapshot-time { display: flex; align-items: center; gap: .5em; margin-top: 0; color: var(--support-muted); }
+
+@media (max-width: 900px) {
+  .home-support .support-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-support .capability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 440px) {
+  .home-support .capability-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-support .doorbell-summary-card { padding: 13px; gap: 10px; }
+  .home-support .doorbell-summary-btn { margin-left: auto; }
+}

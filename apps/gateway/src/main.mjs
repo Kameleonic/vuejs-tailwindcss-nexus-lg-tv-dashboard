@@ -7,6 +7,10 @@ const DEFAULT_AUTH_STORE_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../.nexus-devices.json',
 );
+const DEFAULT_EVENT_HISTORY_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../.nexus-doorbell-events.jsonl',
+);
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -36,6 +40,10 @@ function registerShutdownHandlers(server) {
         process.exitCode = 1;
       }
     });
+    // server.close() waits for open connections; the dashboard's SSE event stream and any
+    // doorbell feed never end on their own, so end them now. Clients reconnect on their own.
+    server.closeIdleConnections();
+    server.closeAllConnections();
   };
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
@@ -54,7 +62,11 @@ async function main() {
   const host = readGatewayHost(process.env);
   const lanAuth = isLanAuthRequired(process.env, host);
   const authStorePath = readAuthStorePath(process.env) ?? DEFAULT_AUTH_STORE_PATH;
-  const server = createGatewayServer({ authStorePath });
+  // Doorbell history persists across restarts unless NEXUS_DOORBELL_EVENTS_PATH=off.
+  const eventsEnv = process.env.NEXUS_DOORBELL_EVENTS_PATH?.trim();
+  const eventHistoryPath =
+    eventsEnv?.toLowerCase() === 'off' ? null : eventsEnv || DEFAULT_EVENT_HISTORY_PATH;
+  const server = createGatewayServer({ authStorePath, eventHistoryPath });
   try {
     await listenOnHost(server, port, host);
   } catch (error) {
