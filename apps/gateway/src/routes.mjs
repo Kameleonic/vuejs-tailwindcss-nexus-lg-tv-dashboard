@@ -16,6 +16,7 @@ const PLACEHOLDER_BASE = 'http://127.0.0.1';
 const MAX_JSON_BODY_BYTES = 8192;
 const IPTV_MEDIA = /^\/api\/v1\/iptv\/media\/(?:([a-f0-9]{16,64})\.m3u8|([a-f0-9]{32}))$/i;
 const IPTV_LOGO = /^\/api\/v1\/iptv\/logo\/([a-f0-9]{32})$/i;
+const IPTV_SCHEDULE = /^\/api\/v1\/iptv\/schedule\/([a-f0-9]{16,64})$/i;
 const IPTV_PROVIDERS = /^\/api\/v1\/iptv\/providers(?:\/([a-f0-9]{8})(?:\/(refresh))?)?$/i;
 
 function createMediaHandler(iptv) {
@@ -209,7 +210,8 @@ export function createRequestHandler(context) {
     const mediaMatch = IPTV_MEDIA.exec(pathname);
     const logoMatch = IPTV_LOGO.exec(pathname);
     const providersMatch = IPTV_PROVIDERS.exec(pathname);
-    const allowedMethods = streamMatch || feedMatch || mediaMatch || logoMatch
+    const scheduleMatch = IPTV_SCHEDULE.exec(pathname);
+    const allowedMethods = streamMatch || feedMatch || mediaMatch || logoMatch || scheduleMatch
       ? ['GET', 'OPTIONS']
       : providersMatch
         ? (providersMatch[2] ? ['POST', 'OPTIONS'] : providersMatch[1] ? ['POST', 'DELETE', 'OPTIONS'] : ['GET', 'POST', 'OPTIONS'])
@@ -376,6 +378,17 @@ export function createRequestHandler(context) {
       try {
         const data = await iptv.snapshot();
         sendJson(res, 200, data ?? { importedAt: null, channels: [], programmeCount: 0, guideEnd: null }, cors.headers);
+      } catch {
+        sendError(res, 503, 'iptv_unavailable', 'The local TV guide could not be read.', cors.headers);
+      }
+      return;
+    }
+
+    if (scheduleMatch) {
+      try {
+        const data = await iptv.schedule(scheduleMatch[1]);
+        if (!data) return sendError(res, 404, 'not_found', 'Channel not found.', cors.headers);
+        sendJson(res, 200, data, cors.headers);
       } catch {
         sendError(res, 503, 'iptv_unavailable', 'The local TV guide could not be read.', cors.headers);
       }

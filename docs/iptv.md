@@ -25,11 +25,21 @@ The importer accepts `.m3u`/`.m3u8` and optional plain or gzip XMLTV. It atomica
 - **Turning things off.** Disabling a provider hides its channels. Turning playback off stops HLS links at once, even before the next refresh. Deleting a provider removes its listings and its address.
 - **Logos.** When a playlist has a `tvg-logo` address, the gateway fetches the image and serves it at `/api/v1/iptv/logo/<channelId>`. Only PNG, JPEG, WebP or GIF up to 512 KiB are accepted, and the content is checked against its file signature. Images are cached for six hours. The browser never contacts the provider's logo host.
 
-Routes, all under the access rule below: `GET` and `POST /api/v1/iptv/providers`; `POST /api/v1/iptv/providers/{id}` to update; `DELETE /api/v1/iptv/providers/{id}`; `POST /api/v1/iptv/providers/{id}/refresh`; and `GET /api/v1/iptv/logo/{channelId}`. With LAN auth on, a paired token is required. Otherwise the request must come from loopback with `X-Nexus-Playback: 1`. That header also blocks simple cross-site requests. Provider responses never contain an address.
+`GET /api/v1/iptv/schedule/{channelId}` (programme details) follows the guide's own rule, like `GET /api/v1/iptv`: a paired token when LAN auth is on and no extra header. The provider and logo routes below are stricter.
+
+Routes, all under the access rule below: `GET` and `POST /api/v1/iptv/providers`; `POST /api/v1/iptv/providers/{id}` to update; `DELETE /api/v1/iptv/providers/{id}`; `POST /api/v1/iptv/providers/{id}/refresh`; and `GET /api/v1/iptv/logo/{channelId}`.  With LAN auth on, a paired token is required. Otherwise the request must come from loopback with `X-Nexus-Playback: 1`. That header also blocks simple cross-site requests. Provider responses never contain an address.
 
 Environment variables: `NEXUS_IPTV_DIR` (provider folder), `NEXUS_IPTV_FILE` (legacy single file), and `NEXUS_IPTV_REFRESH=off`.
 
 A playlist with no channels that contains HLS tags is refused as an HLS-only playlist. DRM, SAMPLE-AES and provider-specific headers remain unsupported.
+
+## Guide matching and programme details
+
+Listings are matched to channels in this order: exact `tvg-id`, the same ID ignoring case, the ID without its iptv-org `@feed` suffix, then the channel name against the guide's display names. A fallback is used only if it finds exactly one guide channel, and a name match never crosses countries. Channels matched by feed or name show "≈ <guide channel> listings", because their times may follow another feed, such as a national East-coast schedule for a local affiliate.
+
+Select a channel's **Now** cell to open its programme details. You see the current programme and the next 24 hours, with sub-title, episode, categories and description. **Back** returns to the guide. The guide keeps only programmes for channels in your playlist, so a large XMLTV file no longer fails a small playlist.
+
+The legacy single file does not refresh itself, and a typical XMLTV covers only 2–3 days. To keep listings current, add the same playlist and guide as a provider with a refresh interval, or reimport regularly. Coverage still depends on the guide containing your channels. [ADR 0011](adr/0011-iptv-custom-guide.md) proposes building a guide for iptv-org channel IDs.
 
 ## Browse and preview
 
@@ -45,7 +55,7 @@ Physical-TV playback of provider channels is not yet verified on the packaged we
 
 - [PowerShell importer](../scripts/import-iptv.ps1)
 - [Gateway reader](../apps/gateway/src/iptv.mjs) · [Provider store](../apps/gateway/src/iptv-store.mjs) · [Refresh](../apps/gateway/src/iptv-refresh.mjs) · [Source parser](../apps/gateway/src/iptv-source.mjs) · [Logo proxy](../apps/gateway/src/iptv-logo.mjs) · [HLS relay](../apps/gateway/src/iptv-relay.mjs) · [Gateway routes](../apps/gateway/src/routes.mjs)
-- [Provider design](adr/0009-iptv-providers-refresh-logos.md)
+- [Provider design](adr/0009-iptv-providers-refresh-logos.md) · [Guide matching](adr/0010-iptv-guide-matching-and-details.md) · [Custom guide plan](adr/0011-iptv-custom-guide.md)
 - [Channel guide](../apps/dashboard/src/views/IptvView.vue) · [IPTV settings](../apps/dashboard/src/views/IptvSettingsView.vue) · [Providers](../apps/dashboard/src/composables/useIptvProviders.ts) · [Logos](../apps/dashboard/src/composables/useChannelLogos.ts) · [Player](../apps/dashboard/src/components/IptvPlayer.vue)
 
 [Roadmap](../ROADMAP.md) · [Compatibility](../COMPATIBILITY.md)

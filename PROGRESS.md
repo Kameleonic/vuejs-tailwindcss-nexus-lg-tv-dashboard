@@ -8,6 +8,16 @@ The doorbell player now plays the C31's audio. The DevSwarm C31 bridge muxes the
 
 Not yet verified: the full camera → bridge → gateway → dashboard path, and webOS (AAC-LC in the TV's MSE, autoplay with sound in the packaged app).
 
+
+## 2026-12-15 · IPTV guide matching and programme details
+
+Implemented in the gateway, importer and dashboard; uncommitted on `feat/iptv-guide-enrichment`. Design: [ADR 0010](docs/adr/0010-iptv-guide-matching-and-details.md). Next step, proposed only: [ADR 0011](docs/adr/0011-iptv-custom-guide.md) custom guide for iptv-org IDs.
+
+- **Matching.** Exact, case-insensitive, feed-suffix and display-name fallbacks, unambiguous only, never across countries. Feed and name matches are labelled approximate in the guide. On the operator's files, channels with listings went from 410 to 664 of 2,935.
+- **Details.** Sub-title and episode in the guide rows; the Now cell opens a 24-hour schedule with descriptions and categories from `GET /api/v1/iptv/schedule/{id}`.
+- **Limits.** The programme limit counts only kept programmes. Descriptions are dropped before a snapshot is refused for size.
+- **Parity.** The PowerShell importer applies the same rules; a test and a run on the real files give identical output.
+- **Evidence.** Gateway 138/138, dashboard 51/51, typecheck and build clean, eleven mutation checks caught, desktop Chromium check. Not verified on webOS. Independent review: rejected, fixed, then accepted with nits; the nits (two quadratic scans) are fixed and tested, but that last fix was not re-reviewed.
 ## 2026-12-14 · Doorbell: live start fails closed
 
 The gateway now waits for the bridge to confirm `device.start_livestream` before reporting LIVE. A refused or unanswered start returns `502 eufy_livestream_failed` and leaves the state asleep. Previously the gateway reported LIVE with no video. Tests: `test/doorbell-eufy-start.test.mjs` (3), and the existing Eufy suites were updated to acknowledge the start; gateway 119/119. A mutation that removes the success check fails two tests.

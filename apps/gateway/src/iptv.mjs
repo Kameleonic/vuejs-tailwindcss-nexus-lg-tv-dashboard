@@ -31,13 +31,39 @@ function importTimestamp(value) {
   return value;
 }
 
+// An optional detail field: absent stays absent, anything present must be valid text.
+function optionalText(value, maxLength) {
+  if (value === undefined) return undefined;
+  return publicText(value, maxLength, true) || undefined;
+}
+
 function programme(raw) {
-  const { start, end, title } = raw ?? {};
+  const { start, end, title, subTitle, desc, episode, categories } = raw ?? {};
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end > MAX_EPOCH) {
     throw invalid();
   }
-  return { title: publicText(title, 500), start, end };
+  if (categories !== undefined && (!Array.isArray(categories) || categories.length > 8)) throw invalid();
+  const result = { title: publicText(title, 500), start, end };
+  const details = {
+    subTitle: optionalText(subTitle, 300),
+    desc: optionalText(desc, 1000),
+    episode: optionalText(episode, 60),
+    categories: categories?.map((item) => publicText(item, 100)),
+  };
+  for (const [key, value] of Object.entries(details)) {
+    if (value !== undefined && !(Array.isArray(value) && value.length === 0)) result[key] = value;
+  }
+  return result;
 }
+
+// The guide row carries only the short fields; descriptions are served by the schedule route.
+function slot(item) {
+  if (!item) return null;
+  const { title, start, end, subTitle, episode } = item;
+  return { title, start, end, ...(subTitle ? { subTitle } : {}), ...(episode ? { episode } : {}) };
+}
+
+const GUIDE_MATCHES = new Set(['feed', 'name']);
 
 // A private logo URL is kept for the logo proxy only; it never appears in public output.
 function privateHttpUrl(value) {
@@ -68,9 +94,11 @@ function parseGuide(raw) {
     if (latestEnd > 0) guideEnd = Math.max(guideEnd ?? 0, latestEnd);
     const hls = raw.version === 2 && typeof channel.hls === 'string' && channel.hls.length <= 8192
       && /^https?:\/\/[^\s]+\.m3u8(?:[?#]\S*)?$/i.test(channel.hls) ? channel.hls : null;
+    if (channel.guideMatch !== undefined && !GUIDE_MATCHES.has(channel.guideMatch)) throw invalid();
     return {
       id, hls, logo: privateHttpUrl(channel.logo), name: publicText(channel.name, 256),
       group: publicText(channel.group, 256, true), programmes, endThroughIndex,
+      guideMatch: channel.guideMatch ?? null, guideName: optionalText(channel.guideName, 256) ?? null,
     };
   });
   return { importedAt, channels, programmeCount, guideEnd };
@@ -87,19 +115,44 @@ function firstUpcoming(programmes, now) {
   return low;
 }
 
-function channelAt({ id, name, group, programmes, endThroughIndex, hls, logo }, time) {
-  const nextIndex = firstUpcoming(programmes, time);
-  let current = null;
+function currentIndex(programmes, endThroughIndex, nextIndex, time) {
   for (let index = nextIndex - 1; index >= 0 && endThroughIndex[index] > time; index--) {
-    if (programmes[index].end > time) {
-      current = { ...programmes[index] };
-      break;
-    }
+    if (programmes[index].end > time) return index;
+  }
+  return -1;
+}
+
+function channelAt({ id, name, group, programmes, endThroughIndex, hls, logo, guideMatch, guideName }, time) {
+  const nextIndex = firstUpcoming(programmes, time);
+  const nowIndex = currentIndex(programmes, endThroughIndex, nextIndex, time);
+  const approximate = guideMatch && programmes.length > 0;
+  return {
+    id, name, group, now: slot(programmes[nowIndex]), ...(hls ? { playable: true } : {}), ...(logo ? { logo: true } : {}),
+    next: slot(programmes[nextIndex]),
+    hasGuide: programmes.length > 0,
+    ...(approximate ? { guideMatch, ...(guideName ? { guideName } : {}) } : {}),
+  };
+}
+
+const SCHEDULE_HOURS = 24;
+const SCHEDULE_MAX = 48;
+
+// The current programme and those starting within the next 24 hours, with full details.
+function scheduleAt(channel, time) {
+  const { programmes, endThroughIndex } = channel;
+  const nextIndex = firstUpcoming(programmes, time);
+  const nowIndex = currentIndex(programmes, endThroughIndex, nextIndex, time);
+  const until = time + SCHEDULE_HOURS * 3_600_000;
+  const items = [];
+  if (nowIndex >= 0) items.push(programmes[nowIndex]);
+  for (let index = nextIndex; index < programmes.length && items.length < SCHEDULE_MAX; index++) {
+    if (programmes[index].start >= until) break;
+    items.push(programmes[index]);
   }
   return {
-    id, name, group, now: current, ...(hls ? { playable: true } : {}), ...(logo ? { logo: true } : {}),
-    next: programmes[nextIndex] ? { ...programmes[nextIndex] } : null,
-    hasGuide: programmes.length > 0,
+    id: channel.id, name: channel.name,
+    ...(channel.guideMatch && programmes.length ? { guideMatch: channel.guideMatch, ...(channel.guideName ? { guideName: channel.guideName } : {}) } : {}),
+    programmes: items.map((item) => ({ ...item, ...(item.categories ? { categories: [...item.categories] } : {}) })),
   };
 }
 
@@ -214,6 +267,12 @@ export function createIptvService(options) {
     async logoSource(id) {
       const { guide } = await current();
       return guide?.channels.find(channel => channel.id === id)?.logo ?? null;
+    },
+    // Returns null for an unknown channel.
+    async schedule(id, now = Date.now()) {
+      const { guide } = await current();
+      const channel = guide?.channels.find((item) => item.id.toLowerCase() === String(id).toLowerCase());
+      return channel ? scheduleAt(channel, now) : null;
     },
     async snapshot(now = Date.now()) {
       loading ??= current().finally(() => { loading = undefined; });

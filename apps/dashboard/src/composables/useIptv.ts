@@ -1,7 +1,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
 
-export interface Programme { title: string; start: number; end: number }
+export interface Programme { title: string; start: number; end: number; subTitle?: string; episode?: string }
+// 'feed' and 'name' mean the listings come from another guide channel (guideName), so times may differ.
+export type GuideMatch = 'feed' | 'name'
 export interface Channel {
   id: string
   name: string
@@ -11,6 +13,8 @@ export interface Channel {
   hasGuide: boolean
   playable?: boolean
   logo?: boolean
+  guideMatch?: GuideMatch
+  guideName?: string
 }
 interface Snapshot {
   importedAt: string | null
@@ -27,13 +31,28 @@ export function categories(group: string) {
   return names.length ? names : ['Uncategorised']
 }
 
-function validTime(value: number) {
+export function validTime(value: number) {
   return Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000
 }
 
-function validSlot(slot: Programme | null) {
+const optionalText = (value: unknown) => value === undefined || typeof value === 'string'
+
+export function validSlot(slot: Programme | null) {
   return slot === null || (typeof slot?.title === 'string' && validTime(slot.start)
-    && validTime(slot.end) && slot.start < slot.end)
+    && validTime(slot.end) && slot.start < slot.end && optionalText(slot.subTitle) && optionalText(slot.episode))
+}
+
+export function validGuideMatch(channel: Pick<Channel, 'guideMatch' | 'guideName'>) {
+  return (channel.guideMatch === undefined || channel.guideMatch === 'feed' || channel.guideMatch === 'name')
+    && optionalText(channel.guideName)
+}
+
+// "Part 1 · S2 E5": the short programme details shown under a title, or '' when there are none.
+// Some guides repeat the title as the sub-title; that adds nothing, so it is left out.
+export function programmeLine(programme: Pick<Programme, 'subTitle' | 'episode'> & { title?: string }) {
+  const subTitle = programme.subTitle?.trim().toLocaleLowerCase() === programme.title?.trim().toLocaleLowerCase()
+    ? undefined : programme.subTitle
+  return [subTitle, programme.episode].filter(Boolean).join(' · ')
 }
 
 function validGuide(data: Snapshot) {
@@ -46,7 +65,7 @@ function validGuide(data: Snapshot) {
       && (c.playable === undefined || typeof c.playable === 'boolean')
       && (c.logo === undefined || typeof c.logo === 'boolean')
       && typeof c.name === 'string' && typeof c.group === 'string'
-      && typeof c.hasGuide === 'boolean' && validSlot(c.now) && validSlot(c.next))
+      && typeof c.hasGuide === 'boolean' && validSlot(c.now) && validSlot(c.next) && validGuideMatch(c))
 }
 
 function useFavourites() {

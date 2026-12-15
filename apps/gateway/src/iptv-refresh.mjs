@@ -35,7 +35,8 @@ async function writeSnapshotAtomic(path, json) {
   }
 }
 
-// Returns { ok: true, channels } or { ok: false, error } with an error kind.
+// Returns { ok: true, channels, guide? } or { ok: false, error } with an error kind.
+// guide counts how channels matched the XMLTV listings: exact, caseless, feed, name or none.
 export async function refreshProvider({ store, id, now = Date.now(), fetchImpl = fetchPublicMedia }) {
   const entry = (await store.entries()).find((item) => item.id === id);
   if (!entry) return { ok: false, error: 'no_source', missing: true };
@@ -47,14 +48,15 @@ export async function refreshProvider({ store, id, now = Date.now(), fetchImpl =
     const playlistText = (await download(fetchImpl, source.playlistUrl, LIMITS.playlistBytes, PLAYLIST_TIMEOUT_MS)).toString('utf8');
     const channels = parsePlaylist(playlistText, { playback: entry.playback });
     if (channels.length === 0) throw new SourceError('empty');
+    let guide = null;
     if (source.guideUrl) {
       const guideBytes = await download(fetchImpl, source.guideUrl, LIMITS.guideBytes, GUIDE_TIMEOUT_MS);
-      parseXmltvProgrammes(inflateGuide(guideBytes), channels);
+      guide = parseXmltvProgrammes(inflateGuide(guideBytes), channels);
     }
     const json = buildSnapshot({ channels, playback: entry.playback, importedAt: at });
     await writeSnapshotAtomic(path, json);
     await store.recordRefresh(id, { at, error: null });
-    return { ok: true, channels: channels.length };
+    return { ok: true, channels: channels.length, ...(guide ? { guide } : {}) };
   } catch (error) {
     const kind = ERROR_KINDS.has(errorKind(error)) ? errorKind(error) : 'fetch_failed';
     await store.recordRefresh(id, { at, error: kind });

@@ -120,7 +120,7 @@ describe('provider refresh', () => {
       [GUIDE_URL]: { body: zlib.gzipSync(Buffer.from(GUIDE)) },
     });
     const result = await refreshProvider({ store, id: provider.id, now: NOW, fetchImpl });
-    assert.deepEqual(result, { ok: true, channels: 2 });
+    assert.deepEqual(result, { ok: true, channels: 2, guide: { exact: 2, caseless: 0, feed: 0, name: 0, none: 0 } });
 
     const service = createIptvService({ store });
     const data = await service.snapshot(NOW);

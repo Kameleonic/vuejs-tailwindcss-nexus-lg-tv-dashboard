@@ -219,3 +219,59 @@
   .iptv-guide .guide-favourite { width: 27px; }
 }
 .iptv-guide .guide-logo { width: 1.6em; height: 1.6em; flex: none; object-fit: contain; border-radius: 4px; background: #0b1629; }
+
+/* Programme details (ADR 0010): the Now cell opens the channel's 24-hour schedule. */
+.iptv-guide button.guide-programme {
+  width: 100%;
+  min-height: 35px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  justify-items: start;
+  cursor: pointer;
+}
+.iptv-guide button.guide-programme:hover { background: #153951; }
+.iptv-guide button.guide-programme:focus-visible { outline-offset: 0; }
+.iptv-guide .guide-details {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  padding: clamp(12px, 1.2vw, 23px);
+  border: 1px solid var(--guide-line);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 100% 0%, #2134517a, transparent 64%), var(--guide-panel);
+}
+.iptv-guide .guide-details h2 { margin: 0; color: var(--guide-text); font-size: clamp(17px, 1.35vw, 26px); }
+.iptv-guide .guide-details-note, .iptv-guide .guide-details-status {
+  margin: 0 0 10px;
+  color: var(--guide-muted);
+  font-size: clamp(12px, .91vw, 18px);
+}
+.iptv-guide .guide-schedule {
+  display: grid;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.iptv-guide .guide-schedule li {
+  padding: clamp(8px, .7vw, 13px) clamp(10px, 1vw, 17px);
+  border: 1px solid #263b55;
+  border-radius: 8px;
+  background: #0b1a2e;
+}
+.iptv-guide .guide-schedule li[aria-current='true'] { border-color: var(--home-accent); background: #103249; }
+.iptv-guide .guide-schedule li:focus-visible { outline-offset: 0; background: #144356; }
+.iptv-guide .guide-schedule h3 { margin: 2px 0; color: var(--guide-text); font-size: clamp(14px, 1.1vw, 21px); }
+.iptv-guide .guide-schedule p { margin: 0; color: var(--guide-muted); font-size: clamp(12px, .89vw, 17px); line-height: 1.35; }
+.iptv-guide .guide-schedule .guide-schedule-time { font-variant-numeric: tabular-nums; }
+.iptv-guide .guide-schedule .guide-schedule-time strong { color: #d0dff0; font-weight: 650; }
+.iptv-guide .guide-schedule-live { margin-left: .6em; color: var(--home-accent); font-weight: 700; }
+.iptv-guide .guide-schedule .guide-schedule-desc { margin-top: 4px; color: #c3d2e6; }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — IPTV guide matching and programme details
+
+- More channels get listings: guide channels are now also matched ignoring case, without the iptv-org feed suffix, and by display name. These fallbacks need a single, same-country match, and listings borrowed from another feed are marked "≈". [ADR 0010](docs/adr/0010-iptv-guide-matching-and-details.md)
+- Guide rows show sub-titles and episode numbers. Select a channel's Now cell for the next 24 hours, with descriptions and categories.
+- A large XMLTV file no longer fails the import when most of its programmes are for other channels.
+
 ## Unreleased — IPTV guide and manual preview
 
 - Added a PowerShell import for one local M3U/M3U8 playlist and optional XMLTV; metadata-only v1 is the default, with private plaintext provider links in opt-in `-EnablePlayback` v2. [Operator guide](docs/iptv.md)

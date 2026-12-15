@@ -11,10 +11,19 @@ export const LIMITS = Object.freeze({
   guideBytes: 16 * MiB,
   guideExpandedBytes: 128 * MiB,
   channels: 10_000,
+  // Programmes kept for matched channels. Programmes for other channels are skipped and
+  // count only towards the scan limit, so a large guide no longer fails a small playlist.
   programmes: 100_000,
+  programmesScanned: 2_000_000,
+  guideChannels: 100_000,
   programmesPerChannel: 1000,
   snapshotBytes: 32 * MiB,
 });
+
+// Bounds for the programme detail fields kept from XMLTV.
+export const DETAIL_LIMITS = Object.freeze({ subTitle: 180, desc: 500, episode: 40, category: 60, categories: 4 });
+// Programme and channel bodies larger than this are skipped, which bounds the per-element regex work.
+const MAX_ELEMENT_BODY = 64 * 1024;
 
 const REASONS = new Set(['invalid', 'limit', 'hls-playlist', 'empty']);
 
@@ -46,7 +55,11 @@ export function safeLabel(value, limit = 180) {
   let clean = String(value).replace(/[\p{Cc}\p{Cf}]/gu, '');
   clean = clean.replace(/\b(username|user|password|pass|token|secret|api[_-]?key|access[_-]?token)=([^\s&]+)/gi, '$1=[redacted]');
   clean = clean.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"']+/gi, '[link removed]').trim();
-  if (clean.length > limit) clean = clean.slice(0, limit).trim();
+  if (clean.length > limit) {
+    // Never split a surrogate pair at the cut.
+    const cut = /[\uD800-\uDBFF]/.test(clean[limit - 1]) ? limit - 1 : limit;
+    clean = clean.slice(0, cut).trim();
+  }
   return clean;
 }
 
@@ -142,12 +155,244 @@ function parseAttributes(text) {
   return attributes;
 }
 
+// Element text as an XML reader gives it: entities decoded outside CDATA sections, CDATA kept verbatim.
+function elementText(inner, limit) {
+  const text = inner.split(/<!\[CDATA\[([\s\S]*?)\]\]>/)
+    .map((part, index) => (index % 2 ? part : decodeEntities(part.replace(/<[^>]*>/g, '')))).join('');
+  // Collapse whitespace first: descriptions often contain line breaks, which safeLabel would delete outright.
+  return safeLabel(text.replace(/\s+/g, ' '), limit);
+}
+
+const TAG_BOUNDARY = /[\s/>]/;
+
+// Yields { attributes, inner } for each complete <name> element in text, by indexOf only, so the
+// work is linear in the text length. Matching is case-sensitive, as in XML and the importer.
+export function* elementsNamed(text, name) {
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  let position = 0;
+  while (true) {
+    const start = text.indexOf(open, position);
+    if (start < 0) return;
+    const next = text[start + open.length];
+    if (next === undefined) return;
+    if (!TAG_BOUNDARY.test(next)) { position = start + open.length; continue; }
+    const tagEnd = text.indexOf('>', start);
+    if (tagEnd < 0) return;
+    const tag = text.slice(start + open.length, tagEnd);
+    if (tag.trimEnd().endsWith('/')) {
+      position = tagEnd + 1;
+      yield { attributes: tag.replace(/\/\s*$/, ''), inner: '' };
+      continue;
+    }
+    const end = text.indexOf(close, tagEnd);
+    if (end < 0) return;
+    position = end + close.length;
+    yield { attributes: tag, inner: text.slice(tagEnd + 1, end) };
+  }
+}
+
+function firstElement(body, name, limit) {
+  for (const { inner } of elementsNamed(body, name)) return elementText(inner, limit);
+  return '';
+}
+
 function titleOf(body) {
-  const match = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(body);
-  if (!match) return '';
-  const inner = match[1];
-  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(inner);
-  return safeLabel(cdata ? cdata[1] : decodeEntities(inner), 180);
+  return firstElement(body, 'title', 180);
+}
+
+// Formats an XMLTV episode number. "onscreen" text is preferred; xmltv_ns is zero-based "season.episode.part".
+export function episodeLabel(body) {
+  const numbers = [...elementsNamed(body, 'episode-num')]
+    .map(({ attributes, inner }) => ({ system: parseAttributes(attributes).system ?? '', text: elementText(inner, 60) }));
+  const onscreen = numbers.find((item) => item.system === 'onscreen' && item.text);
+  if (onscreen) return onscreen.text.slice(0, DETAIL_LIMITS.episode).trim();
+  const ns = numbers.find((item) => item.system === 'xmltv_ns');
+  if (!ns) return '';
+  const [season, episode] = ns.text.replace(/\s+/g, '').split('.').map((part) => /^(\d{1,4})(?:\/\d{1,4})?$/.exec(part)?.[1]);
+  const parts = [];
+  if (season !== undefined) parts.push(`S${Number(season) + 1}`);
+  if (episode !== undefined) parts.push(`E${Number(episode) + 1}`);
+  return parts.join(' ');
+}
+
+// Returns the detail fields of one programme body, omitting empty ones.
+export function programmeDetails(body) {
+  const details = {};
+  const subTitle = firstElement(body, 'sub-title', DETAIL_LIMITS.subTitle);
+  if (subTitle) details.subTitle = subTitle;
+  const desc = firstElement(body, 'desc', DETAIL_LIMITS.desc);
+  if (desc) details.desc = desc;
+  const episode = episodeLabel(body);
+  if (episode) details.episode = episode;
+  const categories = [];
+  for (const { inner } of elementsNamed(body, 'category')) {
+    const label = elementText(inner, DETAIL_LIMITS.category);
+    if (label && !categories.includes(label)) categories.push(label);
+    if (categories.length >= DETAIL_LIMITS.categories) break;
+  }
+  if (categories.length) details.categories = categories;
+  return details;
+}
+
+// Lower-cased, punctuation-free channel name without resolution, quality or status tags,
+// so "BBC One HD (1080p) [Geo-blocked]" and "BBC One" compare equal. "+1" is kept.
+export function normaliseChannelName(name) {
+  return String(name ?? '').toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    // Explicit ASCII boundaries, so .NET (Unicode \b) and JavaScript treat "TéléHD" alike.
+    .replace(/(?<![a-z0-9_])(?:hd|fhd|uhd|sd|4k|hevc)(?![a-z0-9_])/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}+]+/gu, '');
+}
+
+// The iptv-org feed suffix ("Name.us@East") is dropped for the feed fallback.
+export function feedBase(id) {
+  return String(id).split('@')[0].toLowerCase();
+}
+
+// The iptv-org country code in "Name.us@SD" or "Name.us", or null for other ID styles.
+export function countryOf(id) {
+  return /\.([a-z]{2})(?:@|$)/i.exec(String(id ?? ''))?.[1]?.toLowerCase() ?? null;
+}
+
+function sameCountry(a, b) {
+  const left = countryOf(a);
+  const right = countryOf(b);
+  return !left || !right || left === right;
+}
+
+// Reads the declared XMLTV <channel> elements: id and display names. A linear indexOf scan: an
+// unclosed element is invalid instead of being rescanned to the end of the guide.
+export function parseXmltvChannels(text) {
+  const declared = [];
+  let position = 0;
+  while (true) {
+    const open = text.indexOf('<channel', position);
+    if (open < 0) break;
+    const after = text[open + 8];
+    if (after !== undefined && !/[\s/>]/.test(after)) { position = open + 8; continue; }
+    const tagEnd = text.indexOf('>', open);
+    if (tagEnd < 0) throw new SourceError('invalid');
+    const tag = text.slice(open + 8, tagEnd);
+    let body = '';
+    if (tag.trimEnd().endsWith('/')) {
+      position = tagEnd + 1;
+    } else {
+      const close = text.indexOf('</channel>', tagEnd);
+      if (close < 0) throw new SourceError('invalid');
+      body = text.slice(tagEnd + 1, close);
+      position = close + '</channel>'.length;
+    }
+    if (declared.length >= LIMITS.guideChannels) throw new SourceError('limit');
+    const id = parseAttributes(tag.replace(/\/\s*$/, '')).id;
+    if (!id) continue;
+    const names = body.length > MAX_ELEMENT_BODY ? [] : [...elementsNamed(body, 'display-name')]
+      .map(({ inner }) => elementText(inner, 180)).filter(Boolean);
+    declared.push({ id, names });
+  }
+  return declared;
+}
+
+// Yields { attributes, body } for each <programme>, by indexOf only. Every opening tag counts
+// towards the scan limit, and an unclosed tag or element makes the guide invalid.
+function* programmes(text) {
+  let position = 0;
+  let scanned = 0;
+  while (true) {
+    const start = text.indexOf('<programme', position);
+    if (start < 0) return;
+    const next = text[start + 10];
+    if (next !== undefined && !TAG_BOUNDARY.test(next)) { position = start + 10; continue; }
+    if (++scanned > LIMITS.programmesScanned) throw new SourceError('limit');
+    const tagEnd = text.indexOf('>', start);
+    if (tagEnd < 0) throw new SourceError('invalid');
+    const tag = text.slice(start + 10, tagEnd);
+    if (tag.trimEnd().endsWith('/')) {
+      position = tagEnd + 1;
+      yield { attributes: parseAttributes(tag), body: null };
+      continue;
+    }
+    const close = text.indexOf('</programme>', tagEnd);
+    if (close < 0) throw new SourceError('invalid');
+    position = close + '</programme>'.length;
+    yield { attributes: parseAttributes(tag), body: text.slice(tagEnd + 1, close) };
+  }
+}
+
+// The channel attribute of every programme, so IDs used only by programmes count as known.
+function programmeChannelIds(text) {
+  const ids = new Set();
+  for (const { attributes } of programmes(text)) if (attributes.channel) ids.add(attributes.channel);
+  return ids;
+}
+
+function uniqueCandidate(ids) {
+  if (!ids || ids.size === 0) return null;
+  if (ids.size === 1) return [...ids][0];
+  // Several feeds of one channel: use the feed-less ID if the guide has one. Candidates from
+  // different channels (two stations both named "FOX") are ambiguous.
+  const list = [...ids];
+  if (new Set(list.map(feedBase)).size !== 1) return null;
+  const plain = list.filter((id) => !id.includes('@'));
+  return plain.length === 1 ? plain[0] : null;
+}
+
+function addTo(map, key, value) {
+  if (!key) return;
+  let set = map.get(key);
+  if (!set) map.set(key, set = new Set());
+  set.add(value);
+}
+
+// Maps each XMLTV channel ID to the playlist channels it feeds, and counts how channels matched.
+// Order: exact tvg-id; case-insensitive tvg-id; tvg-id without its feed suffix; channel name against
+// display names. A fallback is used only when it names exactly one guide channel, and a name match
+// never crosses iptv-org country codes. Feed and name matches set channel.guideMatch and
+// channel.guideName, because their listings can differ from the channel's own (another feed's times).
+export function matchGuideChannels(channels, declared, programmeIds = new Set()) {
+  const targets = new Map();
+  const counts = { exact: 0, caseless: 0, feed: 0, name: 0, none: 0 };
+  const declaredIds = new Set(declared.map((item) => item.id));
+  // A tvg-id with its own programmes keeps them even when the guide does not declare it.
+  const knownIds = new Set([...declaredIds, ...programmeIds]);
+  const displayName = new Map(declared.map((item) => [item.id, item.names[0] ?? '']));
+  const byLower = new Map();
+  const byBase = new Map();
+  const byName = new Map();
+  for (const { id, names } of declared) {
+    addTo(byLower, id.toLowerCase(), id);
+    addTo(byBase, feedBase(id), id);
+    for (const name of names) addTo(byName, normaliseChannelName(name), id);
+  }
+  const link = (xmltvId, channel) => {
+    let list = targets.get(xmltvId);
+    if (!list) targets.set(xmltvId, list = []);
+    list.push(channel);
+  };
+  const resolve = (channel) => {
+    const source = channel.sourceId;
+    if (source && (knownIds.has(source) || declaredIds.size === 0)) return [source, 'exact'];
+    const caseless = source ? uniqueCandidate(byLower.get(source.toLowerCase())) : null;
+    if (caseless) return [caseless, 'caseless'];
+    const feed = source ? uniqueCandidate(byBase.get(feedBase(source))) : null;
+    if (feed) return [feed, 'feed'];
+    const sameNamed = [...(byName.get(normaliseChannelName(channel.name)) ?? [])].filter((id) => sameCountry(source, id));
+    const named = uniqueCandidate(new Set(sameNamed));
+    if (named) return [named, 'name'];
+    // An undeclared tvg-id may still carry programmes, so it keeps the exact lookup.
+    return [source || null, 'none'];
+  };
+  for (const channel of channels) {
+    const [xmltvId, method] = resolve(channel);
+    if (xmltvId) link(xmltvId, channel);
+    if (method === 'feed' || method === 'name') {
+      channel.guideMatch = method;
+      channel.guideName = displayName.get(xmltvId) || '';
+    }
+    counts[method]++;
+  }
+  return { targets, counts };
 }
 
 // XMLTV time: YYYYMMDDHHMMSS with an optional Z or ±HHMM offset. Returns epoch milliseconds or null.
@@ -183,13 +428,11 @@ export function inflateGuide(bytes) {
   return output;
 }
 
-// Adds programmes to the matching channels. Unknown channel IDs and invalid times are skipped.
+// Adds programmes to the matching channels and returns the match counts.
+// Unknown channel IDs and invalid times are skipped. Several playlist channels can share one guide channel.
 export function parseXmltvProgrammes(bytes, channels) {
-  const bySource = new Map();
-  for (const channel of channels) {
-    if (channel.sourceId && !bySource.has(channel.sourceId)) bySource.set(channel.sourceId, channel);
-  }
-  if (bySource.size === 0) return;
+  const counts = { exact: 0, caseless: 0, feed: 0, name: 0, none: channels.length };
+  if (channels.length === 0) return counts;
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -197,42 +440,57 @@ export function parseXmltvProgrammes(bytes, channels) {
     throw new SourceError('invalid');
   }
   if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new SourceError('invalid');
-  const opening = /<programme\b([^>]*)>/g;
-  let total = 0;
-  let match;
-  while ((match = opening.exec(text)) !== null) {
-    if (++total > LIMITS.programmes) throw new SourceError('limit');
-    const attributes = parseAttributes(match[1]);
-    if (match[1].trimEnd().endsWith('/')) continue;
-    const close = text.indexOf('</programme>', opening.lastIndex);
-    if (close < 0) throw new SourceError('invalid');
-    const body = text.slice(opening.lastIndex, close);
-    opening.lastIndex = close + '</programme>'.length;
-    const channel = bySource.get(attributes.channel);
-    if (!channel || channel.programmes.length >= LIMITS.programmesPerChannel) continue;
+  const matched = matchGuideChannels(channels, parseXmltvChannels(text), programmeChannelIds(text));
+  const { targets } = matched;
+  if (targets.size === 0) return matched.counts;
+  let kept = 0;
+  for (const { attributes, body } of programmes(text)) {
+    if (body === null || body.length > MAX_ELEMENT_BODY) continue;
+    const receivers = targets.get(attributes.channel)?.filter((channel) => channel.programmes.length < LIMITS.programmesPerChannel);
+    if (!receivers?.length) continue;
     const title = titleOf(body);
     const start = xmltvTime(attributes.start);
     const end = xmltvTime(attributes.stop);
     if (!title || start === null || end === null || start < 0 || end <= start) continue;
-    channel.programmes.push({ title, start, end });
+    const programme = { title, start, end, ...programmeDetails(body) };
+    for (const channel of receivers) {
+      if (++kept > LIMITS.programmes) throw new SourceError('limit');
+      channel.programmes.push(programme);
+    }
   }
+  return matched.counts;
 }
 
 function compareTitles(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function withoutDescription({ desc, ...programme }) {
+  return programme;
+}
+
 // Returns the JSON text of a snapshot, version 2 when playback is enabled.
-export function buildSnapshot({ channels, playback, importedAt }) {
-  const output = channels.map((channel) => {
-    const programmes = [...channel.programmes]
-      .sort((a, b) => a.start - b.start || a.end - b.end || compareTitles(a.title, b.title));
-    const entry = { id: channel.id, name: channel.name, group: channel.group, programmes };
-    if (playback && channel.hls) entry.hls = channel.hls;
-    if (channel.logo) entry.logo = channel.logo;
-    return entry;
-  });
-  const json = JSON.stringify({ version: playback ? 2 : 1, importedAt, channels: output });
-  if (Buffer.byteLength(json, 'utf8') > LIMITS.snapshotBytes) throw new SourceError('limit');
-  return json;
+// If descriptions push it over the size limit, it is rebuilt without them before giving up.
+export function buildSnapshot({ channels, playback, importedAt, maxBytes = LIMITS.snapshotBytes }) {
+  const serialise = (keepDescriptions) => {
+    const output = channels.map((channel) => {
+      const programmes = [...channel.programmes]
+        .sort((a, b) => a.start - b.start || a.end - b.end || compareTitles(a.title, b.title))
+        .map((programme) => (keepDescriptions ? programme : withoutDescription(programme)));
+      const entry = { id: channel.id, name: channel.name, group: channel.group, programmes };
+      if (playback && channel.hls) entry.hls = channel.hls;
+      if (channel.logo) entry.logo = channel.logo;
+      if (channel.guideMatch && programmes.length) {
+        entry.guideMatch = channel.guideMatch;
+        if (channel.guideName) entry.guideName = channel.guideName;
+      }
+      return entry;
+    });
+    return JSON.stringify({ version: playback ? 2 : 1, importedAt, channels: output });
+  };
+  for (const keepDescriptions of [true, false]) {
+    const json = serialise(keepDescriptions);
+    if (Buffer.byteLength(json, 'utf8') <= maxBytes) return json;
+  }
+  throw new SourceError('limit');
 }
