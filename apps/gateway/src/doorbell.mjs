@@ -10,6 +10,7 @@ const DEFAULT_WAKE_DELAY_MS = 250;
 const RING_AUTO_CLEAR_MS = 20000;
 const SSE_HEARTBEAT_MS = 25000;
 const WS_CONNECT_TIMEOUT_MS = 3000;
+const EUFY_COMMAND_TIMEOUT_MS = 15000;
 const FEED_CONNECT_TIMEOUT_MS = 5000;
 const BATTERY_POLL_MS = 60000;
 const BATTERY_READ_TIMEOUT_MS = 2000;
@@ -26,6 +27,7 @@ const BATTERY_READ_TIMEOUT_MS = 2000;
  *   go2rtcUrl?: string,
  *   go2rtcStream?: string,
  *   createWebSocket?: (url: string) => WebSocket,
+ *   eufyCommandTimeoutMs?: number,
  *   eventHistory?: ReturnType<import('./event-history.mjs').createEventHistory>
  * }} [options]
  */
@@ -38,6 +40,9 @@ export function createDoorbellController(options = {}) {
   const eufyDeviceSerial = options.eufyDeviceSerial;
   const go2rtcStream = options.go2rtcStream || 'doorbell_c31';
   const createWebSocket = options.createWebSocket ?? ((url) => new globalThis.WebSocket(url));
+  const eufyCommandTimeoutMs = options.eufyCommandTimeoutMs ?? EUFY_COMMAND_TIMEOUT_MS;
+  /** @type {Map<string, (msg: any) => void>} */
+  const pendingEufyResults = new Map();
 
   const eufyConfigured = Boolean(mode === 'eufy' && eufyWsUrl && go2rtcUrl && eufyDeviceSerial);
   const bridgeConfigured = Boolean(mode === 'bridge' && go2rtcUrl);
@@ -186,11 +191,37 @@ export function createDoorbellController(options = {}) {
     ws.send(JSON.stringify({ messageId, command, ...extra }));
   }
 
+  /**
+   * Sends a command and resolves with the bridge's result message. Rejects if the socket is closed
+   * or the bridge does not answer in time, so a failed start is never reported as live.
+   */
+  function sendEufyCommandAwait(ws, command, extra = {}) {
+    return new Promise((resolve, reject) => {
+      if (!ws || ws.readyState !== 1) return reject(new Error('eufy_ws_closed'));
+      const messageId = `nexus-${crypto.randomBytes(4).toString('hex')}`;
+      const timer = setTimeout(() => {
+        pendingEufyResults.delete(messageId);
+        reject(new Error('eufy_command_timeout'));
+      }, eufyCommandTimeoutMs);
+      timer.unref?.();
+      pendingEufyResults.set(messageId, (msg) => {
+        clearTimeout(timer);
+        pendingEufyResults.delete(messageId);
+        resolve(msg);
+      });
+      ws.send(JSON.stringify({ messageId, command, ...extra }));
+    });
+  }
+
   function handleEufyMessage(rawData) {
     let msg;
     try {
       msg = JSON.parse(typeof rawData === 'string' ? rawData : String(rawData));
     } catch {
+      return;
+    }
+    if (msg?.type === 'result' && pendingEufyResults.has(msg.messageId)) {
+      pendingEufyResults.get(msg.messageId)(msg);
       return;
     }
     if (msg?.type !== 'event' || msg?.event?.source !== 'device') return;
@@ -365,7 +396,28 @@ export function createDoorbellController(options = {}) {
           if (state !== 'waking' || disposed) {
             return { data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } };
           }
-          sendEufyCommand(ws, 'device.start_livestream', { serialNumber: eufyDeviceSerial });
+          let reply;
+          try {
+            reply = await sendEufyCommandAwait(ws, 'device.start_livestream', { serialNumber: eufyDeviceSerial });
+          } catch {
+            reply = null;
+          }
+          if (state !== 'waking' || disposed) {
+            return { data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } };
+          }
+          if (!reply?.success) {
+            // The bridge is reachable but did not start the camera stream. Do not report LIVE.
+            state = idleState();
+            const at = new Date().toISOString();
+            broadcast('stream_stopped', { sessionId: null, reason: 'eufy_start_failed', state, at });
+            return {
+              error: {
+                status: 502,
+                code: 'eufy_livestream_failed',
+                message: 'The C31 did not start a live stream. Check the bridge login and the device, then try again.',
+              },
+            };
+          }
           const upstreamUrl = new URL(
             `/api/stream.mp4?src=${encodeURIComponent(go2rtcStream)}`,
             go2rtcUrl,

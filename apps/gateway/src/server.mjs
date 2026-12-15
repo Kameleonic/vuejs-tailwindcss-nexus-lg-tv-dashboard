@@ -48,6 +48,7 @@ export function createGatewayServer(options = {}) {
     maxStreamSeconds: options.maxStreamSeconds ?? doorbellConfig.maxStreamSeconds,
     wakeDelayMs: options.wakeDelayMs,
     createWebSocket: options.createWebSocket,
+    eufyCommandTimeoutMs: options.eufyCommandTimeoutMs,
   });
   const iptvStore = createProviderStore({
     dir: env.NEXUS_IPTV_DIR?.trim() || join(homedir(), '.nexus-tv', 'iptv'),

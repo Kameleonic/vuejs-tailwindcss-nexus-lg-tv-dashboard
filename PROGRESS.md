@@ -1,3 +1,9 @@
+## 2026-12-14 · Doorbell: live start fails closed
+
+The gateway now waits for the bridge to confirm `device.start_livestream` before reporting LIVE. A refused or unanswered start returns `502 eufy_livestream_failed` and leaves the state asleep. Previously the gateway reported LIVE with no video. Tests: `test/doorbell-eufy-start.test.mjs` (3), and the existing Eufy suites were updated to acknowledge the start; gateway 119/119. A mutation that removes the success check fails two tests.
+
+Open on the live bridge: the Eufy login or station connection (push-token and station timeouts in the bridge log), and go2rtc's producer URL, which points at the Docker host `eufy-security-ws`.
+
 ## 2026-12-14 · Phase 3 · IPTV providers, refresh and logos
 
 Implemented in the gateway and dashboard. Not verified on the packaged TV app, and not yet independently reviewed. Design: [ADR 0009](docs/adr/0009-iptv-providers-refresh-logos.md). Operator guide: [IPTV](docs/iptv.md).
