@@ -200,7 +200,6 @@ onBeforeUnmount(() => {
           <video
             ref="videoEl"
             autoplay
-            muted
             playsinline
             controls
             controlslist="nodownload noplaybackrate"

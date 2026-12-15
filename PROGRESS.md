@@ -1,3 +1,13 @@
+## 2026-12-15 · Doorbell: live audio
+
+The doorbell player now plays the C31's audio. The DevSwarm C31 bridge muxes the camera's Opus audio as AAC-LC into the fragmented MP4 that the gateway already proxies; the gateway is unchanged.
+
+- **MSE type.** `fmp4-mse.ts` builds the SourceBuffer type from every track in the init segment (`avc1…, mp4a.40.N`, or `opus`). A video-only type makes Chromium reject an init segment that carries audio, so this change is required before any audio reaches the feed. Video-only feeds get the same type as before.
+- **Sound.** The doorbell `<video>` no longer starts muted. Playback starts with sound and falls back to muted only when the browser refuses audible autoplay; the controls can unmute.
+- **Tests.** `test/fmp4-mse.test.ts` adds an audio-and-video init segment from the bridge's muxer, esds parsing, a cut-short esds, Opus, and the sound fallback; dashboard 47/47, `vue-tsc` and `vite build` clean. In Chromium MSE the new type plays the bridge's output with audio, and the old type fails to append it.
+
+Not yet verified: the full camera → bridge → gateway → dashboard path, and webOS (AAC-LC in the TV's MSE, autoplay with sound in the packaged app).
+
 ## 2026-12-14 · Doorbell: live start fails closed
 
 The gateway now waits for the bridge to confirm `device.start_livestream` before reporting LIVE. A refused or unanswered start returns `502 eufy_livestream_failed` and leaves the state asleep. Previously the gateway reported LIVE with no video. Tests: `test/doorbell-eufy-start.test.mjs` (3), and the existing Eufy suites were updated to acknowledge the start; gateway 119/119. A mutation that removes the success check fails two tests.
