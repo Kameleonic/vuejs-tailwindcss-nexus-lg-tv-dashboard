@@ -19,12 +19,43 @@ const IPTV_LOGO = /^\/api\/v1\/iptv\/logo\/([a-f0-9]{32})$/i;
 const IPTV_SCHEDULE = /^\/api\/v1\/iptv\/schedule\/([a-f0-9]{16,64})$/i;
 const IPTV_PROVIDERS = /^\/api\/v1\/iptv\/providers(?:\/([a-f0-9]{8})(?:\/(refresh))?)?$/i;
 
-function createMediaHandler(iptv) {
-  let relay = createIptvRelay(fetchPublicMedia);
+// Logs each kind of media failure once when it first appears, then a count of repeats per interval,
+// so an outage cannot flood the log. Keys are fixed strings: no URL, token or channel ID.
+export function createMediaFailureLog({ intervalMs = 10_000, log = console.warn } = {}) {
+  const repeats = new Map();
+  let timer = null;
+  function flush() {
+    timer = null;
+    for (const [key, count] of repeats) {
+      if (count > 0) log(`Nexus IPTV media ${key}: ${count} more in the last ${intervalMs / 1000}s.`);
+    }
+    repeats.clear();
+  }
+  return function record(key) {
+    if (!repeats.has(key)) {
+      log(`Nexus IPTV media ${key}.`);
+      repeats.set(key, 0);
+    } else {
+      repeats.set(key, repeats.get(key) + 1);
+    }
+    if (!timer) {
+      timer = setTimeout(flush, intervalMs);
+      timer.unref?.();
+    }
+  };
+}
+
+// fetchMedia, maxActive and logFailure are injectable for tests. Busy answers 503 with Retry-After,
+// because players such as hls.js retry 5xx but treat 4xx as final.
+export function createMediaHandler(iptv, { fetchMedia = fetchPublicMedia, maxActive = 8, logFailure = createMediaFailureLog() } = {}) {
+  let relay = createIptvRelay(fetchMedia);
   let revision;
   let active = 0;
   return async function handleMedia(match, req, res, headers) {
-    if (active >= 8) return sendError(res, 429, 'busy', 'Too many media requests.', headers);
+    if (active >= maxActive) {
+      logFailure(`busy (${maxActive} requests in flight), returning 503`);
+      return sendError(res, 503, 'busy', 'Too many media requests.', { ...headers, 'Retry-After': '1' });
+    }
     active++;
     const controller = new AbortController();
     res.once('close', () => controller.abort());
@@ -32,7 +63,7 @@ function createMediaHandler(iptv) {
     try {
       const current = await iptv.revision();
       if (current !== revision) {
-        relay = createIptvRelay(fetchPublicMedia);
+        relay = createIptvRelay(fetchMedia);
         revision = current;
       }
       const url = match[1] && await iptv.source(match[1]);
@@ -46,8 +77,11 @@ function createMediaHandler(iptv) {
         ...(media.contentRange ? { 'Content-Range': media.contentRange } : {}),
       });
       res.end(media.body);
-    } catch {
-      if (!signal.aborted) sendError(res, 502, 'iptv_media_failed', 'Stream unavailable or unsupported.', headers);
+    } catch (error) {
+      if (!signal.aborted) {
+        logFailure(`request failed (${match[1] ? 'playlist' : 'segment'}, ${error?.reason ?? 'unknown'}), returning 502`);
+        sendError(res, 502, 'iptv_media_failed', 'Stream unavailable or unsupported.', headers);
+      }
     } finally {
       active--;
     }

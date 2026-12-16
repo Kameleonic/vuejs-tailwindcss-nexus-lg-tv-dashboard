@@ -231,6 +231,8 @@ export function createIptvService(options) {
   const store = typeof options === 'object' && options !== null ? options.store ?? null : null;
   const readFileGuide = createFileReader();
   let loading;
+  // The merged guide is rebuilt only when a file, provider or playback setting changes.
+  let merged = { key: undefined, guide: null, byId: null };
 
   async function current() {
     const parts = [];
@@ -238,7 +240,7 @@ export function createIptvService(options) {
     if (legacyFile) {
       const legacy = await readFileGuide(legacyFile);
       if (legacy) {
-        parts.push({ providerId: '', guide: legacy.guide });
+        parts.push({ providerId: '', guide: legacy.guide, playback: true });
         keys.push(`legacy:${legacy.key}`);
       }
     }
@@ -248,12 +250,24 @@ export function createIptvService(options) {
         let snapshot = null;
         try { snapshot = path ? await readFileGuide(path) : null; } catch { snapshot = null; }
         if (!snapshot) continue;
-        parts.push({ providerId: entry.id, guide: entry.playback ? snapshot.guide : withoutPlayback(snapshot.guide) });
-        keys.push(`${entry.id}:${snapshot.key}`);
+        parts.push({ providerId: entry.id, guide: snapshot.guide, playback: entry.playback });
+        // The playback setting is part of the key, so switching it off also resets relay links.
+        keys.push(`${entry.id}:${entry.playback ? 'play' : 'guide'}:${snapshot.key}`);
       }
     }
-    if (parts.length === 0) return { key: undefined, guide: null };
-    return { key: keys.join('|'), guide: mergeGuides(parts) };
+    if (parts.length === 0) return { key: undefined, guide: null, byId: null };
+    const key = keys.join('|');
+    if (merged.key !== key) {
+      const guide = mergeGuides(parts.map((part) => (part.playback ? part : { ...part, guide: withoutPlayback(part.guide) })));
+      merged = { key, guide, byId: null };
+    }
+    return merged;
+  }
+
+  function channelById(state, id) {
+    if (!state.guide) return null;
+    state.byId ??= new Map(state.guide.channels.map((channel) => [channel.id, channel]));
+    return state.byId.get(id) ?? null;
   }
 
   return {
@@ -261,12 +275,10 @@ export function createIptvService(options) {
       return (await current()).key;
     },
     async source(id) {
-      const { guide } = await current();
-      return guide?.channels.find(channel => channel.id === id)?.hls ?? null;
+      return channelById(await current(), id)?.hls ?? null;
     },
     async logoSource(id) {
-      const { guide } = await current();
-      return guide?.channels.find(channel => channel.id === id)?.logo ?? null;
+      return channelById(await current(), id)?.logo ?? null;
     },
     // Returns null for an unknown channel.
     async schedule(id, now = Date.now()) {

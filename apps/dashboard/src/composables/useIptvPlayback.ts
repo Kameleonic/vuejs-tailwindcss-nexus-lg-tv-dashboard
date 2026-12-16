@@ -10,10 +10,29 @@ export function useIptvPlayback(video: Ref<HTMLVideoElement | undefined>, channe
   let instance: Hls | undefined
   let generation = 0
   let timeout: ReturnType<typeof setTimeout>
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  // A fatal network error (for example relay links reset by a guide refresh) reconnects with a fresh
+  // playlist. At most RECONNECT_LIMIT times per RECONNECT_WINDOW_MS, so a broken stream still ends in an error.
+  const RECONNECT_LIMIT = 2
+  const RECONNECT_WINDOW_MS = 60_000
+  const RECONNECT_DELAY_MS = 1500
+  let reconnects = 0
+  let reconnectWindowStart = 0
+  let mediaRecovered = false
+
+  function canReconnect() {
+    const now = Date.now()
+    if (now - reconnectWindowStart > RECONNECT_WINDOW_MS) {
+      reconnects = 0
+      reconnectWindowStart = now
+    }
+    return reconnects < RECONNECT_LIMIT
+  }
 
   function stop() {
     generation++
     clearTimeout(timeout)
+    clearTimeout(reconnectTimer)
     instance?.destroy()
     instance = undefined
     video.value?.pause()
@@ -40,7 +59,15 @@ export function useIptvPlayback(video: Ref<HTMLVideoElement | undefined>, channe
     message.value = ''
   }
 
-  async function start() {
+  // A user start (first load, Retry or a new channel) clears the automatic recovery budget.
+  function start() {
+    reconnects = 0
+    reconnectWindowStart = 0
+    mediaRecovered = false
+    return connect()
+  }
+
+  async function connect() {
     stop()
     const current = generation
     const player = video.value
@@ -65,8 +92,23 @@ export function useIptvPlayback(video: Ref<HTMLVideoElement | undefined>, channe
       instance = hls
       waiting()
       hls.on(Hls.Events.ERROR, (_, data) => {
-        if (current !== generation || !data.fatal) return
+        if (current !== generation) return
+        // Diagnostic only: error type, detail name and HTTP status, for fatal errors and failed requests. No URL is logged.
+        if (data.fatal || data.response?.code) console.warn('[iptv] hls error', { type: data.type, details: data.details, status: data.response?.code, fatal: data.fatal })
+        if (!data.fatal) return
         if (data.response?.code === 401) return fail('Pair this TV with the gateway to play channels.')
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
+          mediaRecovered = true
+          hls.recoverMediaError()
+          return
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && canReconnect()) {
+          reconnects++
+          stop()
+          message.value = 'Reconnecting…'
+          reconnectTimer = setTimeout(() => { void connect() }, RECONNECT_DELAY_MS)
+          return
+        }
         fail('Stream unavailable or unsupported. Retry or choose another channel.')
       })
       hls.on(Hls.Events.MANIFEST_PARSED, () => {

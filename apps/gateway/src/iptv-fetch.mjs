@@ -10,6 +10,13 @@ const MAX_REDIRECTS = 4;
 const TIMEOUT_MS = 12_000;
 const GENERIC_ERROR = 'Media fetch failed.';
 
+// The message stays generic. The reason is a fixed code for logs (timeout, too_large, redirect, network, aborted, other).
+function mediaError(reason) {
+  const error = new Error(GENERIC_ERROR);
+  error.reason = reason;
+  return error;
+}
+
 export function isPublicIPv4(address) {
   if (!net.isIPv4(address)) return false;
   const [a, b, c] = address.split('.').map(Number);
@@ -85,8 +92,8 @@ function requestPinned(url, address, range, signal, maxBytes) {
       signal.removeEventListener('abort', abort);
       callback(value);
     };
-    const fail = () => { request?.destroy(); finish(reject, new Error(GENERIC_ERROR)); };
-    const abort = () => fail();
+    const fail = (reason) => { request?.destroy(); finish(reject, mediaError(typeof reason === 'string' ? reason : 'network')); };
+    const abort = () => fail('aborted');
     try {
       if (signal.aborted) return fail();
       request = client.request(url, { method: 'GET', headers, agent: false, lookup,
@@ -98,7 +105,7 @@ function requestPinned(url, address, range, signal, maxBytes) {
           return finish(resolve, { status, redirect: location });
         }
         const length = Number(response.headers['content-length']);
-        if (Number.isFinite(length) && length > maxBytes) return fail();
+        if (Number.isFinite(length) && length > maxBytes) return fail('too_large');
         readResponseBody(response, request, signal, (value) => finish(resolve, { status, redirect: null, ...value } ), fail, maxBytes);
       });
       signal.addEventListener('abort', abort, { once: true });
@@ -113,13 +120,13 @@ function readResponseBody(response, request, signal, done, fail, maxBytes) {
   let total = 0;
   response.on('data', (chunk) => {
     total += chunk.length;
-    if (total > maxBytes) { response.destroy(); request.destroy(); fail(); return; }
+    if (total > maxBytes) { response.destroy(); request.destroy(); fail('too_large'); return; }
     chunks.push(chunk);
   });
   response.on('aborted', fail);
   response.on('error', fail);
   response.on('end', () => {
-    if (signal.aborted) return fail();
+    if (signal.aborted) return fail('aborted');
     const rawType = response.headers['content-type'];
     const contentType = typeof rawType === 'string' && rawType.length <= 256 ? rawType.trim() : 'application/octet-stream';
     const rawRange = response.headers['content-range'];
@@ -142,7 +149,8 @@ export async function fetchPublicMedia(rawUrl, { signal, range, maxBytes = MAX_B
   const stopped = new Promise((_, reject) => { rejectTimeout = reject; });
   const abortInternal = () => rejectTimeout(new Error(GENERIC_ERROR));
   controller.signal.addEventListener('abort', abortInternal, { once: true });
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   try {
     let url = validateUrl(rawUrl);
     for (let redirects = 0; ; redirects++) {
@@ -150,13 +158,13 @@ export async function fetchPublicMedia(rawUrl, { signal, range, maxBytes = MAX_B
       if (controller.signal.aborted) throw new Error(GENERIC_ERROR);
       const result = await requestPinned(url, address, safeRange, controller.signal, maxBytes);
       if (!result.redirect) return { url: url.toString(), body: result.body, status: result.status, contentType: result.contentType, ...(result.contentRange ? { contentRange: result.contentRange } : {}) };
-      if (redirects >= MAX_REDIRECTS) throw new Error(GENERIC_ERROR);
+      if (redirects >= MAX_REDIRECTS) throw mediaError('redirect');
       const next = validateUrl(result.redirect, url);
       if (url.protocol === 'https:' && next.protocol !== 'https:') throw new Error(GENERIC_ERROR);
       url = next;
     }
-  } catch {
-    throw new Error(GENERIC_ERROR);
+  } catch (error) {
+    throw mediaError(timedOut ? 'timeout' : error?.reason ?? 'other');
   } finally {
     clearTimeout(timer);
     controller.signal.removeEventListener('abort', abortInternal);
