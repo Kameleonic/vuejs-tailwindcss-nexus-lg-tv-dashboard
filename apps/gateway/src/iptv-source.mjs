@@ -385,6 +385,7 @@ export function matchGuideChannels(channels, declared, programmeIds = new Set())
   };
   for (const channel of channels) {
     const [xmltvId, method] = resolve(channel);
+    channel.guideMethod = method;
     if (xmltvId) link(xmltvId, channel);
     if (method === 'feed' || method === 'name') {
       channel.guideMatch = method;
@@ -461,12 +462,75 @@ export function parseXmltvProgrammes(bytes, channels) {
   return matched.counts;
 }
 
+// Public iptv-org style IDs only (Name.cc or Name.cc@Feed). Anything with a colon or slash is dropped, so a
+// URL never reaches the IDs file. The IDs are provider-chosen strings; they are not screened for secrets.
+const TVG_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}(?:@[A-Za-z0-9._+-]{1,32})?$/;
+
+// Lists the playlist's tvg-ids and how each one matched a guide, for the offline guide builder.
+// Contains no names, logos, groups or addresses. Call after parseXmltvProgrammes, which sets guideMethod.
+export function channelIdsFile({ channels, guided, generatedAt }) {
+  const methods = new Map();
+  for (const channel of channels) {
+    const tvgId = channel.sourceId;
+    if (!tvgId || !TVG_ID_PATTERN.test(tvgId) || methods.has(tvgId)) continue;
+    if (methods.size >= LIMITS.channels) break;
+    methods.set(tvgId, channel.guideMethod ?? 'none');
+  }
+  return JSON.stringify({
+    version: 1,
+    generatedAt,
+    guided: Boolean(guided),
+    channels: [...methods].map(([tvgId, method]) => ({ tvgId, method })),
+  });
+}
+
 function compareTitles(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function withoutDescription({ desc, ...programme }) {
   return programme;
+}
+
+// Applies guide sources in priority order (inflated XMLTV, earliest first). A channel takes the
+// listings of the first source that gives it an exact or caseless match. Feed and name matches
+// are used only when no source has an exact one. Each channel gets one source's listings, never a mix.
+// Sets channel.guideMethod, guideMatch, guideName and programmes, and returns the counts.
+// Each source is { bytes, optional }. An optional source that fails to parse is skipped; a required one still fails.
+export function mergeGuides(channels, guideSources) {
+  const accepted = new Array(channels.length).fill(null);
+  const approximate = new Array(channels.length).fill(null);
+  for (const { bytes, optional } of guideSources) {
+    const trial = channels.map((channel) => ({ ...channel, programmes: [], guideMatch: undefined, guideName: undefined }));
+    try {
+      parseXmltvProgrammes(bytes, trial);
+    } catch (error) {
+      if (optional && error instanceof SourceError) continue;
+      throw error;
+    }
+    // A match with no programmes still counts as a match, but a later source with programmes replaces it.
+    const better = (current, shell) => !current || (current.programmes.length === 0 && shell.programmes.length > 0);
+    trial.forEach((shell, index) => {
+      const choice = { method: shell.guideMethod, programmes: shell.programmes, guideMatch: shell.guideMatch, guideName: shell.guideName };
+      if (shell.guideMethod === 'exact' || shell.guideMethod === 'caseless') {
+        if (better(accepted[index], shell)) accepted[index] = choice;
+      } else if (shell.guideMethod === 'feed' || shell.guideMethod === 'name') {
+        if (better(approximate[index], shell)) approximate[index] = choice;
+      }
+    });
+  }
+  const counts = { exact: 0, caseless: 0, feed: 0, name: 0, none: 0 };
+  channels.forEach((channel, index) => {
+    // Listings beat empty matches: an exact match with no programmes never hides a feed or name match that has some.
+    const withListings = (candidate) => (candidate && candidate.programmes.length > 0 ? candidate : null);
+    const choice = withListings(accepted[index]) ?? withListings(approximate[index]) ?? accepted[index] ?? approximate[index];
+    channel.programmes = choice ? choice.programmes : [];
+    channel.guideMatch = choice?.guideMatch;
+    channel.guideName = choice?.guideName;
+    channel.guideMethod = choice ? choice.method : 'none';
+    counts[channel.guideMethod]++;
+  });
+  return counts;
 }
 
 // Returns the JSON text of a snapshot, version 2 when playback is enabled.

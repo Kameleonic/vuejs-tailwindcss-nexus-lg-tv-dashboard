@@ -1,9 +1,22 @@
 import { randomBytes } from 'node:crypto';
-import { rename, writeFile, rm } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile, rm } from 'node:fs/promises';
 import { fetchPublicMedia } from './iptv-fetch.mjs';
 import {
-  LIMITS, SourceError, buildSnapshot, inflateGuide, parsePlaylist, parseXmltvProgrammes,
+  LIMITS, SourceError, buildSnapshot, channelIdsFile, inflateGuide, mergeGuides, parsePlaylist,
 } from './iptv-source.mjs';
+
+// Operator-set local XMLTV file (NEXUS_EPG_FILE). Read-only, size-limited. Any problem means
+// it is skipped, so remote listings still apply. The path is never returned or logged.
+async function readLocalGuide(file) {
+  if (!file || !file.trim()) return null;
+  try {
+    const info = await stat(file);
+    if (!info.isFile() || info.size > LIMITS.guideBytes) return null;
+    return inflateGuide(await readFile(file));
+  } catch {
+    return null;
+  }
+}
 
 // Refreshes one provider from its private source URLs. A failed refresh keeps the previous
 // snapshot and records only an error kind; URLs and provider responses are never logged or stored.
@@ -37,7 +50,7 @@ async function writeSnapshotAtomic(path, json) {
 
 // Returns { ok: true, channels, guide? } or { ok: false, error } with an error kind.
 // guide counts how channels matched the XMLTV listings: exact, caseless, feed, name or none.
-export async function refreshProvider({ store, id, now = Date.now(), fetchImpl = fetchPublicMedia }) {
+export async function refreshProvider({ store, id, now = Date.now(), fetchImpl = fetchPublicMedia, epgFile = process.env.NEXUS_EPG_FILE }) {
   const entry = (await store.entries()).find((item) => item.id === id);
   if (!entry) return { ok: false, error: 'no_source', missing: true };
   const source = await store.sourceFor(id);
@@ -48,13 +61,23 @@ export async function refreshProvider({ store, id, now = Date.now(), fetchImpl =
     const playlistText = (await download(fetchImpl, source.playlistUrl, LIMITS.playlistBytes, PLAYLIST_TIMEOUT_MS)).toString('utf8');
     const channels = parsePlaylist(playlistText, { playback: entry.playback });
     if (channels.length === 0) throw new SourceError('empty');
-    let guide = null;
+    // Local source first, so an operator-built exact listing beats an approximate remote one.
+    const guideSources = [];
+    const local = await readLocalGuide(epgFile);
+    if (local) guideSources.push({ bytes: local, optional: true });
     if (source.guideUrl) {
       const guideBytes = await download(fetchImpl, source.guideUrl, LIMITS.guideBytes, GUIDE_TIMEOUT_MS);
-      guide = parseXmltvProgrammes(inflateGuide(guideBytes), channels);
+      guideSources.push({ bytes: inflateGuide(guideBytes), optional: false });
     }
+    const guide = guideSources.length ? mergeGuides(channels, guideSources) : null;
     const json = buildSnapshot({ channels, playback: entry.playback, importedAt: at });
     await writeSnapshotAtomic(path, json);
+    // Best effort: a missing IDs file only leaves the offline builder on its previous list.
+    const idsPath = store.idsPath(id);
+    if (idsPath) {
+      await writeSnapshotAtomic(idsPath, channelIdsFile({ channels, guided: Boolean(guide), generatedAt: at }))
+        .catch(() => {});
+    }
     await store.recordRefresh(id, { at, error: null });
     return { ok: true, channels: channels.length, ...(guide ? { guide } : {}) };
   } catch (error) {

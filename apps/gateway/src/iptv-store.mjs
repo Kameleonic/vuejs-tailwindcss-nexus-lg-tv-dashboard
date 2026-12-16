@@ -164,6 +164,12 @@ export function createProviderStore({ dir } = {}) {
       return join(dir, `${id}.json`);
     },
 
+    // Public tvg-id list written on each successful refresh, read by the offline guide builder.
+    idsPath(id) {
+      if (!dir || !isProviderId(id)) return null;
+      return join(dir, `${id}.ids.json`);
+    },
+
     create(input = {}) {
       return serialise(async () => {
         requireDir();
@@ -243,6 +249,7 @@ export function createProviderStore({ dir } = {}) {
         await writeIndex(entries.filter((item) => item.id !== id));
         await rm(join(dir, `${id}.source.json`), { force: true });
         await rm(join(dir, `${id}.json`), { force: true });
+        await rm(join(dir, `${id}.ids.json`), { force: true });
         return true;
       });
     },

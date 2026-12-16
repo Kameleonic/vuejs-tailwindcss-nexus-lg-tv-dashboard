@@ -1,6 +1,6 @@
 # 0011 · Custom guide for iptv-org channel IDs
 
-Status: **proposed** on 2026-12-15. Nothing here is implemented. Needs operator authorisation (Phase 0 permissions gate) and independent review before any build.
+Status: **proposed** on 2026-12-15. Phases A and C are implemented in the working tree, uncommitted and not yet independently reviewed. Phases B and D need operator authorisation (Phase 0 permissions gate) and a site allowlist before any network use.
 
 ## Context
 
@@ -16,7 +16,7 @@ The playlist uses iptv-org IDs (`Name.cc@Feed`). iptv-org publishes the inputs f
 1. **A separate guide builder, not part of the gateway.** The grabber runs as its own process or container on the gateway host (later, the NEX-001 server), under a pinned commit or image digest with scripts disabled at install. The gateway never runs third-party scrapers in its own process.
 2. **Channel list from the playlist, with no secrets.** On refresh, the gateway writes `<providerId>.ids.json` next to the snapshot. It lists the provider's `tvg-id` values and how each matched. These are public iptv-org identifiers, never addresses. `scripts/build-epg-channels.mjs` joins the file with `guides.json`. It keeps channels that are unmatched or matched approximately, skips blocklisted ones, picks one site per channel from an operator site allowlist (English first), and writes `custom.channels.xml`.
 3. **Local guide source.** A provider can have a second guide source: a local file set only by the operator with `NEXUS_EPG_FILE`. The API cannot set it, so it cannot be used to read arbitrary files, and the public-address fetch rule for remote addresses is unchanged. The same size limits and parser apply.
-4. **Merge order.** Each channel takes its listings from the first source that gives it an exact or case-insensitive match. The ADR 0010 feed and name fallbacks apply only after every source is tried for an exact match. A custom-built exact listing therefore replaces an approximate one.
+4. **Merge order.** Each channel takes its listings from the first source that gives it an exact or case-insensitive match. The ADR 0010 feed and name fallbacks apply only after every source is tried for an exact match. A custom-built exact listing therefore replaces an approximate one. An exact match with no programmes is not a listing: it never hides an approximate match that has programmes. A malformed optional local file is skipped; a malformed remote guide still fails the refresh.
 5. **Polite grabbing.** One connection, a delay between requests, 2 days of listings, and runs twice a day. The site allowlist starts small and is extended deliberately. A site that blocks requests or changes its format is dropped from the allowlist, not retried in a loop.
 6. **Freshness is visible.** The guide warns when a source's last programme ends within 6 hours. IPTV Settings shows per-provider coverage (exact / approximate / none) from the counts that refresh already returns, plus the builder's last successful run. A failed build keeps the previous guide.
 7. **Operator responsibility.** Listing sites have their own terms. Before a site goes on the allowlist, the operator confirms they may fetch it for personal use. No credentials, cookies or proxies are configured for the grabber.
