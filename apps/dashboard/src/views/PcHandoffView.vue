@@ -2,7 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import ScreenHeader from '../components/ScreenHeader.vue'
 import HomeIcon from '../components/HomeIcon.vue'
+import GameLibrary from '../components/GameLibrary.vue'
 import type { HandoffScreen } from '../data/pcHandoff'
+import type { HostState } from '../data/gaming'
 import { readPcPreferences } from '../data/pcPreferences'
 import { launchWebOsApp, WEBOS_APP_IDS } from '../services/webos'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
@@ -19,6 +21,15 @@ const root = ref<HTMLElement>()
 const hostState = ref<'available' | 'offline' | 'unknown'>('unknown')
 const hostDetail = ref('Unconfigured')
 const launchStatus = ref('')
+// On the Gaming screen the game library reports the streaming host it will actually launch on.
+const gamingHost = ref<{ state: HostState; label: string } | null>(null)
+const libraryHost = computed(() => {
+  const host = gamingHost.value
+  return props.screen.id === 'gaming' && host && host.state !== 'unconfigured' && host.state !== 'unknown' ? host : null
+})
+function onGamingHost(state: HostState, label: string) {
+  gamingHost.value = { state, label }
+}
 
 const preferences = computed(() => readPcPreferences(props.screen.id))
 const choices = [
@@ -39,12 +50,14 @@ async function triggerLaunch(appId: string, label: string) {
 }
 
 const badgeText = computed(() => {
+  if (libraryHost.value) return libraryHost.value.state === 'offline' ? 'PC HOST · OFFLINE' : 'PC HOST · ONLINE'
   if (hostState.value === 'available') return 'SUNSHINE HOST · ONLINE'
   if (hostState.value === 'offline') return 'SUNSHINE HOST · OFFLINE'
   return 'SUNSHINE HOST · UNCONFIGURED'
 })
 
 const statusLine = computed(() => {
+  if (libraryHost.value) return libraryHost.value.label
   if (hostState.value === 'available') return `Sunshine PC host: Online (${hostDetail.value})`
   if (hostState.value === 'offline') return `Sunshine PC host: Offline (${hostDetail.value})`
   return props.screen.status
@@ -86,6 +99,7 @@ onMounted(() => {
 })
 watch(() => props.screen.id, () => {
   launchStatus.value = ''
+  gamingHost.value = null
   focusHeading()
 }, { flush: 'post' })
 </script>
@@ -98,11 +112,11 @@ watch(() => props.screen.id, () => {
       <section class="handoff-status" aria-labelledby="handoff-state">
         <div class="handoff-panel-heading">
           <h2 id="handoff-state">PC handoff</h2>
-          <span class="simulator-label" :data-mode="hostState === 'available' ? 'live' : 'sample'">
+          <span class="simulator-label" :data-mode="(libraryHost ? libraryHost.state !== 'offline' : hostState === 'available') ? 'live' : 'sample'">
             {{ badgeText }}
           </span>
         </div>
-        <p class="handoff-state-text" :data-state="hostState">{{ statusLine }}</p>
+        <p class="handoff-state-text" :data-state="libraryHost ? (libraryHost.state === 'offline' ? 'offline' : 'available') : hostState">{{ statusLine }}</p>
         <p class="handoff-summary">{{ props.screen.summary }}</p>
         <div class="detail-actions">
           <button
@@ -123,6 +137,8 @@ watch(() => props.screen.id, () => {
         </div>
         <p v-if="launchStatus" class="launch-feedback" role="status">{{ launchStatus }}</p>
       </section>
+
+      <GameLibrary v-if="props.screen.id === 'gaming'" @host="onGamingHost" />
 
       <div :class="{ 'handoff-columns': preferences.showGuide }">
         <section v-if="preferences.showGuide" class="handoff-guide" aria-labelledby="handoff-steps-title">

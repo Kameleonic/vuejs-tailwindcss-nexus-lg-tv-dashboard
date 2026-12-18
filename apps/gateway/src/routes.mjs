@@ -90,6 +90,7 @@ export function createMediaHandler(iptv, { fetchMedia = fetchPublicMedia, maxAct
 const LIBRARY_STREAM_PATTERN = /^\/api\/v1\/library\/items\/([a-zA-Z0-9_-]+)\/stream$/;
 const DOORBELL_FEED_PATTERN = /^\/api\/v1\/doorbell\/feed\/([a-zA-Z0-9_-]+)$/;
 const PAIR_DEVICE_PATTERN = /^\/api\/v1\/pair\/devices\/([a-zA-Z0-9_-]+)$/;
+const GAMING_ART_PATTERN = /^\/api\/v1\/gaming\/art\/([a-z0-9][a-z0-9-]{0,47})$/;
 
 const ROUTE_METHODS = new Map([
   ['/health', ['GET', 'OPTIONS']],
@@ -98,6 +99,8 @@ const ROUTE_METHODS = new Map([
   ['/api/v1/iptv', ['GET', 'OPTIONS']],
   ['/api/v1/weather', ['GET', 'OPTIONS']],
   ['/api/v1/handoff/status', ['GET', 'OPTIONS']],
+  ['/api/v1/gaming/catalog', ['GET', 'OPTIONS']],
+  ['/api/v1/gaming/launch', ['POST', 'OPTIONS']],
   ['/api/v1/library', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/status', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/events', ['GET', 'OPTIONS']],
@@ -157,6 +160,7 @@ async function readJsonBody(req) {
  *   weather?: ReturnType<import('./weather.mjs').createWeatherService>,
  *   missionMetrics?: ReturnType<import('./mission-metrics.mjs').createMissionMetrics>,
  *   iptv?: ReturnType<import('./iptv.mjs').createIptvService>,
+ *   gaming?: ReturnType<import('./gaming.mjs').createGamingService>,
  *   isLoopbackCheck?: (req: import('node:http').IncomingMessage) => boolean
  * }} context
  */
@@ -171,6 +175,7 @@ export function createRequestHandler(context) {
     weather,
     missionMetrics,
     iptv,
+    gaming = null,
     iptvStore = null,
     logoFetchImpl = fetchPublicMedia,
     isLoopbackCheck = isLoopbackRequest,
@@ -245,7 +250,8 @@ export function createRequestHandler(context) {
     const logoMatch = IPTV_LOGO.exec(pathname);
     const providersMatch = IPTV_PROVIDERS.exec(pathname);
     const scheduleMatch = IPTV_SCHEDULE.exec(pathname);
-    const allowedMethods = streamMatch || feedMatch || mediaMatch || logoMatch || scheduleMatch
+    const gamingArtMatch = GAMING_ART_PATTERN.exec(pathname);
+    const allowedMethods = streamMatch || feedMatch || mediaMatch || logoMatch || scheduleMatch || gamingArtMatch
       ? ['GET', 'OPTIONS']
       : providersMatch
         ? (providersMatch[2] ? ['POST', 'OPTIONS'] : providersMatch[1] ? ['POST', 'DELETE', 'OPTIONS'] : ['GET', 'POST', 'OPTIONS'])
@@ -463,6 +469,43 @@ export function createRequestHandler(context) {
         timeoutMs: adapterTimeoutMs,
       });
       sendJson(res, 200, { host, updatedAt: new Date().toISOString() }, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/gaming/catalog') {
+      if (!gaming) return sendError(res, 503, 'gaming_unavailable', 'Gaming is not available.', cors.headers);
+      sendJson(res, 200, await gaming.catalog(), cors.headers);
+      return;
+    }
+
+    if (gamingArtMatch) {
+      if (!gaming) return sendError(res, 404, 'not_found', 'No art for that game.', cors.headers);
+      const art = await gaming.art(gamingArtMatch[1]);
+      if (!art) return sendError(res, 404, 'not_found', 'No art for that game.', cors.headers);
+      res.writeHead(200, {
+        ...cors.headers,
+        'Content-Type': art.contentType,
+        'Content-Length': art.body.length,
+        'Cache-Control': 'private, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(art.body);
+      return;
+    }
+
+    if (pathname === '/api/v1/gaming/launch') {
+      // Same CSRF gate as other state-changing local UI routes: a launch can wake the PC.
+      if (!localUiAllowed(req)) return sendError(res, 403, 'launch_forbidden', 'Launch games from Nexus.', cors.headers);
+      if (!gaming) return sendError(res, 503, 'gaming_unavailable', 'Gaming is not available.', cors.headers);
+      const body = await readJsonBody(req);
+      if (body === null) return sendError(res, 400, 'bad_request', 'Request body must be valid JSON.', cors.headers);
+      const result = await gaming.launch(body);
+      if (result.error) {
+        const { status, code, message, details } = result.error;
+        sendJson(res, status, { error: { code, message, ...details } }, cors.headers);
+        return;
+      }
+      sendJson(res, result.status, result.data, cors.headers);
       return;
     }
 

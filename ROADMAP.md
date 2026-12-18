@@ -27,9 +27,10 @@ This roadmap is provisional. The shell and gateway have evolved beyond the origi
 
 1. **Local controls · implemented.** `/settings/gaming` and `/settings/desktop` store the first launch button and guide visibility independently. Each has its own reset. Launches remain manual.
 
-2. **Diagnostics · next.** Check decoder, audio and input capabilities in the packaged app on the C2.
-3. **Playback experiment.** Compare a LAN WebSocket bridge with native playback. Measure latency, dropped frames and audio sync before choosing a transport.
-4. **Separate management.** Give each mode independent hosts and presets. Gaming owns game selection and controllers. PC Desktop owns keyboard, mouse and scaling. Confirm before replacing any active session.
+2. **Game launch · implemented in source (2026-12-18).** Gateway catalogue and Sunshine `serverinfo` check; the Gaming grid opens Moonlight TV into the chosen game. Device test pending. See [ADR 0013](docs/adr/0013-pc-game-launch.md).
+3. **Diagnostics · next.** Check decoder, audio and input capabilities in the packaged app on the C2.
+4. **Playback experiment.** Compare a LAN WebSocket bridge with native playback. Measure latency, dropped frames and audio sync before choosing a transport.
+5. **Separate management.** Give each mode independent hosts and presets. Gaming owns game selection and controllers. PC Desktop owns keyboard, mouse and scaling. Confirm before replacing any active session.
 
 See the [agent handover](docs/research/game-streaming-and-emulation.md) for source files and test gates.
 

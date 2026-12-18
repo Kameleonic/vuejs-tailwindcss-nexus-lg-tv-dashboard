@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Launch PC games from the TV
+
+- The Gaming screen lists games from a gateway catalogue file, with box art. Choosing one checks the PC's Sunshine host, can wake the PC, and opens Moonlight TV straight into that game. If another game is running, Nexus offers to resume it. [ADR 0013](docs/adr/0013-pc-game-launch.md)
+
 ## Unreleased — IPTV guide matching and programme details
 
 - More channels get listings: guide channels are now also matched ignoring case, without the iptv-org feed suffix, and by display name. These fallbacks need a single, same-country match, and listings borrowed from another feed are marked "≈". [ADR 0010](docs/adr/0010-iptv-guide-matching-and-details.md)

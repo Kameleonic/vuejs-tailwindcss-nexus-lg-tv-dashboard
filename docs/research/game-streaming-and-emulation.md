@@ -1,5 +1,9 @@
 # PC game streaming and emulator library plan
 
+## 2026-12-18 handoff · Game launch broker
+
+Choosing a game on the Gaming screen now opens native Moonlight TV straight into it. See [ADR 0013](../adr/0013-pc-game-launch.md) for the source evidence, contract, configuration and open device gates. Next: install Sunshine and wire the PC with the [GS-4 runbook](../gaming-setup.md), then a Developer Mode test on the TV (GS-5), both only with the user's approval.
+
 ## 2026-12-14 handoff · Phase 1 PC controls
 
 **Implemented in the dashboard.** Open `/settings/gaming` or `/settings/desktop` from Settings or the respective section. Each mode saves its first manual launch button (Moonlight, HDMI 1 or HDMI 2) and guide visibility independently. See [ADR 0006](../adr/0006-pc-preferences.md) for storage and [progress](../../PROGRESS.md) for verification.

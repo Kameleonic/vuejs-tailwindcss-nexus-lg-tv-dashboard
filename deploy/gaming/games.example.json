@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "games": [
+    {
+      "id": "steam-big-picture",
+      "title": "Steam Big Picture",
+      "platform": "Steam",
+      "sunshineAppId": 123456789
+    },
+    {
+      "id": "example-game",
+      "title": "Example Game",
+      "platform": "Steam",
+      "sunshineAppName": "Example Game",
+      "art": "example-game.png"
+    }
+  ]
+}

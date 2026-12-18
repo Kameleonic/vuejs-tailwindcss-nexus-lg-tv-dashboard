@@ -1,3 +1,13 @@
+## 2026-12-18 · Launch PC games from the TV (GS-0 to GS-3)
+
+Source work only; see [ADR 0013](docs/adr/0013-pc-game-launch.md) for the source findings, contract and security model. New gateway routes `GET /api/v1/gaming/catalog`, `GET /api/v1/gaming/art/<id>` and `POST /api/v1/gaming/launch`; Gaming screen game grid with launch, wake, busy/resume and offline states.
+
+Verified: 22 gateway and 9 dashboard tests for the feature (gateway 209 pass + 4 existing TODOs, dashboard 80/80), typecheck and build. Independent review: PASS-WITH-NOTES; all findings fixed except the shared contract-register question. Desktop Chromium at 1920×1080 against the gateway and a loopback stand-in for Sunshine `serverinfo`: art and placeholders, launch reaching the webOS call (browser preview), busy with "Resume", offline, periodic status refresh and remote Down from a tile reaching the launch actions.
+
+GS-4 runbook added at [docs/gaming-setup.md](docs/gaming-setup.md), with `scripts/gaming-catalog-from-sunshine.mjs` (9 tests; independent Haiku review, two findings fixed, two rejected against Sunshine source) to build the catalogue from Sunshine's app list. Sunshine packaging source shows its Windows firewall rules apply to all network profiles; the runbook restricts them to Private with approval.
+
+Not verified: Sunshine on the PC, Moonlight TV on this TV, the luna launch with parameters, controller input, Wake-on-LAN, latency and audio sync. The PC is on Wi-Fi only.
+
 ## 2026-12-15 · Doorbell: live audio
 
 The doorbell player now plays the C31's audio. The DevSwarm C31 bridge muxes the camera's Opus audio as AAC-LC into the fragmented MP4 that the gateway already proxies; the gateway is unchanged.

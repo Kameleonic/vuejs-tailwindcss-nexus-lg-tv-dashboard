@@ -14,6 +14,7 @@ import {
 } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
 import { createEventHistory } from './event-history.mjs';
+import { createGamingService } from './gaming.mjs';
 import { redactForLog, sendError } from './http-response.mjs';
 import { createMediaLibrary } from './library.mjs';
 import { createMissionMetrics } from './mission-metrics.mjs';
@@ -71,6 +72,7 @@ export function createGatewayServer(options = {}) {
       store: iptvStore,
     }),
     iptvStore,
+    gaming: options.gaming ?? createGamingService({ env, fetchImpl: options.fetchImpl }),
     logoFetchImpl: options.logoFetchImpl,
     isLoopbackCheck: options.isLoopbackCheck,
   });
