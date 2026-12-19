@@ -55,6 +55,13 @@ export function programmeLine(programme: Pick<Programme, 'subTitle' | 'episode'>
   return [subTitle, programme.episode].filter(Boolean).join(' · ')
 }
 
+// The page to show after the guide re-fits its rows (for example when the player opens or closes).
+// It follows the focused row when there is one, so that row stays on screen; otherwise it keeps
+// the first row that was on screen.
+export function refitPage(previousPage: number, previousSize: number, size: number, anchorIndex = -1) {
+  return anchorIndex >= 0 ? Math.floor(anchorIndex / size) : Math.floor(previousPage * previousSize / size)
+}
+
 function validGuide(data: Snapshot) {
   return Array.isArray(data?.channels) && data.channels.length <= 10000
     && (data.importedAt === null || Number.isFinite(Date.parse(data.importedAt)))

@@ -110,6 +110,9 @@
 .home-monitor .service-state[data-state='offline'] { color: #ffc68e; border-color: #775744; }
 .home-monitor .service-state::before { margin-right: .32em; }
 .home-monitor .activity-item .home-job-label { color: #f6f7fc; text-align: left; }
+.home-monitor .activity-item .home-job-link { border-radius: 5px; text-decoration: none; }
+.home-monitor .activity-item .home-job-link:hover, .home-monitor .activity-item .home-job-link:focus-visible { text-decoration: underline; }
+.home-monitor .activity-item .home-job-detail { flex: none; color: var(--support-muted); }
 .home-activity-empty {
   display: flex;
   flex-direction: column;

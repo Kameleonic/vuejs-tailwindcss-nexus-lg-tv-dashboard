@@ -1,3 +1,9 @@
+## 2026-12-19 · Recent IPTV channels on Home
+
+The guide remembers up to eight channels on the TV (`nexus.iptv.recent.v1`, ID, name and time only) once a channel's video first plays. Home shows the latest four under **Continue on IPTV** and the latest three at the top of Recent activity. Each links to `/tv/guide?channel=<id>`, which waits for the guide to load, clears the query and opens the player. A channel that is missing or not playable shows a message instead. No gateway route changed.
+
+Desktop Chromium verified the Home row, the activity entries, the resume link opening the player with focus on Fullscreen, and the unavailable message, using seeded storage and a stubbed guide response. Recording after real playback was not exercised because the browser was not paired. An independent review returned accept with nits; its five suggestions were fixed and the resume decision is now a tested helper. Closing the guide player no longer drops focus to the page body: when the table re-fits its rows, the page follows the focused row, or the playing channel, and focus returns to that row. Typecheck, production build and 99 dashboard tests (11 new) passed. Physical TV rendering and remote input are pending.
+
 ## 2026-12-19 · Compact dashboard sidebar
 
 The shared Nexus sidebar uses smaller icons, labels and row padding. The desktop logo stacks the Nexus mark above the wordmark. Desktop Chromium verified all 11 entries and directional focus at 720p and 1080p. At 1080p the rail measures 263 px, down from 344 px. The mobile navigation remains horizontal. Typecheck, production build and 88 dashboard tests passed. Physical TV rendering of this sidebar revision is pending.

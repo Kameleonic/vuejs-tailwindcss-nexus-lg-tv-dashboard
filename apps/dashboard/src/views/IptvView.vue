@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import HomeIcon from '../components/HomeIcon.vue'
 import HomeSupportIcon from '../components/HomeSupportIcon.vue'
 import IptvPlayer from '../components/IptvPlayer.vue'
 import ScreenHeader from '../components/ScreenHeader.vue'
-import { type Channel, categories, programmeLine, useIptv } from '../composables/useIptv'
+import { type Channel, categories, programmeLine, refitPage, useIptv } from '../composables/useIptv'
 import { useIptvSchedule } from '../composables/useIptvSchedule'
 import { useChannelLogos } from '../composables/useChannelLogos'
+import { recordRecentChannel, resumeTarget, withoutQueryKey } from '../composables/useIptvRecent'
 import './iptv-guide.css'
 
 const { channels, groups, busy, error, refresh, isFavourite, toggleFavourite, favouriteError } = useIptv()
+const route = useRoute()
+const router = useRouter()
+const resumeMessage = ref('')
 const rowsPerPage = ref(6)
 const rowsList = ref<HTMLElement>()
 let rowsObserver: ResizeObserver | undefined
@@ -64,7 +69,22 @@ watch(rowsList, (element, previous) => {
   if (element) { rowsObserver?.observe(element); fitRows() }
 })
 // Keep the first channel on screen in view when the page size changes.
-watch(rowsPerPage, (size, previous) => { page.value = Math.floor(page.value * previous / size) })
+// Keep the focused row (or else the playing channel) on screen when the page size changes, and put focus back on the same control
+// if its row was re-rendered. Without this, closing the player could move the row to another page
+// and leave focus on the page body.
+const rowControls = ['.guide-favourite', '.guide-channel-preview', '.guide-programme']
+watch(rowsPerPage, async (size, previous) => {
+  const active = document.activeElement as HTMLElement | null
+  const row = active?.closest('.guide-row')
+  const id = row?.querySelector<HTMLElement>('.guide-channel-preview')?.dataset.channelId
+  const control = rowControls.find((selector) => active?.matches(selector))
+  const anchor = id ?? selectedId.value
+  page.value = refitPage(page.value, previous, size, anchor ? filtered.value.findIndex((channel) => channel.id === anchor) : -1)
+  if (!id || !control) return
+  await nextTick()
+  if (document.activeElement && document.activeElement !== document.body) return
+  previewButton(id)?.closest('.guide-row')?.querySelector<HTMLElement>(control)?.focus({ preventScroll: true })
+})
 
 watch([search, category, favouritesOnly, schedulesOnly, playableOnly], () => { page.value = 0 })
 watch(pages, (count) => { page.value = Math.min(page.value, count - 1) })
@@ -194,9 +214,31 @@ function previewButton(id: string | undefined) {
 async function openPreview(id: string) {
   if (!channels.value.some((channel) => channel.id === id && channel.playable)) return
   const switching = Boolean(selectedChannel.value)
+  resumeMessage.value = ''
   selectedId.value = id
   await nextTick()
   if (switching) previewButton(id)?.scrollIntoView({ block: 'nearest' })
+}
+
+// Home links here with ?channel=<id> to carry on with a recently watched channel.
+// It waits for a loaded guide, then is cleared, so Back or a refresh does not reopen the player.
+// A channel the viewer picks while the link is being cleared wins over the resumed one.
+watch([channels, () => route.query.channel], async ([list, wanted]) => {
+  const target = resumeTarget(list, wanted)
+  if (target.kind === 'wait') return
+  const before = selectedId.value
+  resumeMessage.value = target.kind === 'missing' ? 'That channel is no longer available to play.' : ''
+  await router.replace({ path: route.path, query: withoutQueryKey(route.query, 'channel') })
+  if (target.kind !== 'play' || selectedId.value !== before) return
+  // Show the channel's row, so closing the player returns focus to it.
+  const index = filtered.value.findIndex(({ id }) => id === target.id)
+  if (index >= 0) page.value = Math.floor(index / rowsPerPage.value)
+  await openPreview(target.id)
+}, { immediate: true })
+
+function rememberChannel(id: string) {
+  const channel = channels.value.find((item) => item.id === id)
+  if (channel) recordRecentChannel(channel)
 }
 
 async function closePreview() {
@@ -236,7 +278,7 @@ watch(pageRows, (rows) => {
       </button>
     </nav>
 
-    <IptvPlayer v-if="selectedChannel" :channel="selectedChannel" @close="closePreview" />
+    <IptvPlayer v-if="selectedChannel" :channel="selectedChannel" @close="closePreview" @started="rememberChannel" />
 
     <section v-if="detailsChannel" ref="detailsPanel" class="guide-details" aria-labelledby="guide-details-title" @keydown="handleDetailsBack">
       <div class="guide-picker-heading">
@@ -309,6 +351,7 @@ watch(pageRows, (rows) => {
       </div>
       <p v-if="error && channels.length" class="guide-message" role="status">{{ error }}</p>
       <p v-if="favouriteError" class="guide-message" role="status">{{ favouriteError }}</p>
+      <p v-if="resumeMessage" class="guide-message" role="status">{{ resumeMessage }}</p>
 
       <div v-if="pageRows.length" class="guide-table">
         <div class="guide-table-head" aria-hidden="true"><span>Channel</span><span>Now</span><span>Next</span></div>

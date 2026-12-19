@@ -5,7 +5,7 @@ import { useIptvPlayback } from '../composables/useIptvPlayback'
 import './iptv-player.css'
 
 const props = defineProps<{ channel: Channel }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; started: [id: string] }>()
 const panel = ref<HTMLElement>()
 const video = ref<HTMLVideoElement>()
 const expand = ref<HTMLButtonElement>()
@@ -13,6 +13,15 @@ const full = ref(false)
 const visible = ref(true)
 const { start, muted, failed, message, waiting, playing } = useIptvPlayback(video, () => props.channel.id)
 let timer: ReturnType<typeof setTimeout>
+let startedId: string | undefined
+
+// Report a channel once, when its video first plays, so failed tunes are not remembered.
+function onPlaying() {
+  playing()
+  if (startedId === props.channel.id) return
+  startedId = props.channel.id
+  emit('started', props.channel.id)
+}
 
 function reveal() {
   visible.value = true
@@ -85,7 +94,7 @@ onBeforeUnmount(() => {
 <template>
   <section ref="panel" class="iptv-player" :class="{ 'is-full': full, 'hide-tools': !visible && !message }"
     aria-label="Live channel player" @keydown="keys" @mousemove="reveal">
-    <video ref="video" :muted="muted" playsinline @playing="playing" @waiting="waiting"
+    <video ref="video" :muted="muted" playsinline @playing="onPlaying" @waiting="waiting"
       @click="full ? reveal() : toggle()" />
     <div class="iptv-tools">
       <div class="iptv-title">

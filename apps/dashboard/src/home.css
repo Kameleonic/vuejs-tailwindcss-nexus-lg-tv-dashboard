@@ -242,6 +242,14 @@
 .home-preview-progress progress::-webkit-progress-value { background: var(--home-accent); border-radius: 12px; }
 .home-preview-progress progress::-moz-progress-bar { background: var(--home-accent); border-radius: 12px; }
 
+.home-iptv-recent .home-media-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.home-iptv-recent ul { list-style: none; margin: 0; padding: 0; }
+.home-iptv-channel { --tile-accent: var(--home-accent); width: 100%; height: 100%; }
+.home-iptv-logo { width: clamp(29px, 3.07vw, 59px); height: clamp(29px, 3.07vw, 59px); flex-shrink: 0; object-fit: contain; }
+.home-iptv-copy { display: flex; min-width: 0; flex-direction: column; gap: .2em; }
+.home-iptv-copy strong { overflow: hidden; font-weight: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.home-iptv-copy small { color: #b9c9da; font-size: .62em; font-weight: 500; }
+
 .home-support { margin-top: clamp(42px, 3vw, 60px); }
 .home-support-controls { display: flex; gap: 12px; margin-bottom: 18px; }
 .home-services { display: inline-flex; align-items: center; }

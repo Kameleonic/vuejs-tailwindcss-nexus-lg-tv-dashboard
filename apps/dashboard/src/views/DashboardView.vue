@@ -6,6 +6,7 @@ import FeaturedMedia from '../components/FeaturedMedia.vue'
 import HeaderWeather from '../components/HeaderWeather.vue'
 import HomeContinueWatching from '../components/HomeContinueWatching.vue'
 import HomeIcon from '../components/HomeIcon.vue'
+import HomeIptvRecent from '../components/HomeIptvRecent.vue'
 import HomeQuickAccess from '../components/HomeQuickAccess.vue'
 import HomeSupportIcon from '../components/HomeSupportIcon.vue'
 import LivingSky from '../components/LivingSky.vue'
@@ -13,6 +14,7 @@ import ThemeAmbience from '../components/ThemeAmbience.vue'
 import { appearance } from '../data/appearance'
 import RecentActivity from '../components/RecentActivity.vue'
 import ServiceStatus from '../components/ServiceStatus.vue'
+import { useIptvRecent, watchedAgo } from '../composables/useIptvRecent'
 import { useDashboardStore } from '../stores/dashboard'
 import { useDoorbellStore } from '../stores/doorbell'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
@@ -23,6 +25,19 @@ const doorbell = useDoorbellStore()
 const route = useRoute()
 const router = useRouter()
 const greeting = ref(localGreeting())
+const { channels: recentChannels } = useIptvRecent()
+const now = ref(Date.now())
+// Recently watched IPTV channels lead the activity list; each one links back into the guide.
+const activity = computed(() => [
+  ...recentChannels.value.slice(0, 3).map((channel) => ({
+    id: `iptv:${channel.id}`,
+    label: `Watched ${channel.name}`,
+    detail: watchedAgo(channel.watchedAt, now.value),
+    source: 'iptv',
+    to: { path: '/tv/guide', query: { channel: channel.id } },
+  })),
+  ...(dashboard.snapshot?.activeJobs ?? []),
+])
 const liveMedia = computed(() => dashboard.dataSource === 'live' ? dashboard.snapshot?.featuredMedia : undefined)
 let greetingTimer: ReturnType<typeof setInterval> | undefined
 
@@ -54,7 +69,10 @@ function refreshSnapshot() {
 
 watch(() => route.hash, focusSection, { flush: 'post' })
 onMounted(async () => {
-  greetingTimer = setInterval(() => { greeting.value = localGreeting() }, 60_000)
+  greetingTimer = setInterval(() => {
+    greeting.value = localGreeting()
+    now.value = Date.now()
+  }, 60_000)
   await Promise.all([dashboard.load(), doorbell.fetchStatus()])
   await nextTick()
   focusSection(route.hash)
@@ -81,6 +99,7 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
     <p v-else-if="dashboard.loadStatus === 'loading'" class="home-loading" role="status">Loading home…</p>
     <p v-else class="home-loading" role="alert">Home snapshot is unavailable.</p>
     <HomeQuickAccess />
+    <HomeIptvRecent :channels="recentChannels" />
     <HomeContinueWatching v-if="dashboard.snapshot && !liveMedia" />
     <section class="home-support" aria-labelledby="gateway-overview">
       <header class="home-support-bar">
@@ -110,7 +129,7 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
       <template v-if="dashboard.snapshot">
         <div class="support-grid">
           <ServiceStatus :services="dashboard.snapshot.services" />
-          <RecentActivity :jobs="dashboard.snapshot.activeJobs" :data-mode="dashboard.dataSource" />
+          <RecentActivity :jobs="activity" :data-mode="dashboard.dataSource" />
         </div>
         <section class="doorbell-summary-card" aria-labelledby="front-door-card-title">
           <svg class="home-doorbell-art" viewBox="0 0 640 170" preserveAspectRatio="xMidYMid slice" aria-hidden="true">

@@ -15,7 +15,9 @@ defineProps<{
     </h2>
     <ul v-if="jobs.length > 0" class="activity-list">
       <li v-for="job in jobs" :key="job.id" class="activity-item">
-        <span class="home-job-label">{{ job.label }}</span>
+        <RouterLink v-if="job.to" :to="job.to" class="home-job-label home-job-link" data-spatial-focus>{{ job.label }}</RouterLink>
+        <span v-else class="home-job-label">{{ job.label }}</span>
+        <span v-if="job.detail" class="home-job-detail">{{ job.detail }}</span>
         <div v-if="job.progress !== undefined" class="home-job-progress">
           <progress :aria-label="job.label" :value="job.progress" max="100"></progress>
           <span>{{ job.progress }}%</span>

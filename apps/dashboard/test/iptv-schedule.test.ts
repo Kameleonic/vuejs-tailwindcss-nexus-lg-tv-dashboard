@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { programmeLine, validGuideMatch, validSlot } from '../src/composables/useIptv.ts';
+import { programmeLine, refitPage, validGuideMatch, validSlot } from '../src/composables/useIptv.ts';
 import { validSchedule } from '../src/composables/useIptvSchedule.ts';
 
 const ID = '0123456789abcdef01234567';
@@ -38,5 +38,18 @@ describe('IPTV guide details', () => {
     assert.equal(validSchedule({ ...schedule, programmes: [{ ...slot, desc: 1 }] } as never, ID), false);
     assert.equal(validSchedule({ ...schedule, programmes: [{ ...slot, categories: 'News' }] } as never, ID), false);
     assert.equal(validSchedule({ ...schedule, programmes: Array(49).fill(slot) }, ID), false);
+  });
+});
+
+describe('IPTV guide page re-fit', () => {
+  it('keeps the focused row on screen when the page size changes', () => {
+    // Channel 40 on page 6 of 7 rows; closing the player fits 8 rows, so it belongs on page 5.
+    assert.equal(refitPage(5, 7, 8, 40), 5);
+    assert.equal(refitPage(4, 8, 7, 39), 5);
+  });
+
+  it('keeps the first row on screen when no row has focus', () => {
+    assert.equal(refitPage(5, 7, 8), 4);
+    assert.equal(refitPage(0, 6, 9), 0);
   });
 });

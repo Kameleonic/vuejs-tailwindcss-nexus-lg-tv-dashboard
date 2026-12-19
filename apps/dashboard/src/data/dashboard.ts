@@ -4,7 +4,7 @@ export interface DashboardSnapshot {
   updatedAt: string
   dataMode: 'sample' | 'live'
   services: Array<{ id: string; label: string; state: ServiceState }>
-  activeJobs: Array<{ id: string; label: string; progress?: number; source?: string }>
+  activeJobs: Array<{ id: string; label: string; progress?: number; source?: string; detail?: string; to?: string | { path: string; query?: Record<string, string> } }>
   storage?: { usedBytes: number; totalBytes: number }
   featuredMedia?: { id?: string; title: string; subtitle: string; artworkUrl?: string; streamUrl?: string }
 }

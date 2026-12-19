@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased – Recent IPTV channels
+
+- Home shows **Continue on IPTV** with up to four recently watched channels, and Recent activity lists the last three. Choosing one opens the TV Guide and starts that channel. Channels are remembered only after their video starts, and only on this TV. [IPTV guide](docs/iptv.md)
+- Closing the TV Guide player now returns focus to the channel's row instead of losing it when the table re-fits.
+
 ## Unreleased – Dashboard navigation
 
 - The dashboard sidebar uses smaller icons and labels with more compact spacing. On TV layouts, the Nexus mark sits above the wordmark.
