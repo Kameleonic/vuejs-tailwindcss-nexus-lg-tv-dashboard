@@ -1,5 +1,7 @@
 # Compatibility and capability matrix
 
+The compact dashboard sidebar passed Chromium layout and directional keyboard checks at 1280×720 and 1920×1080. The production build targets Chromium 87. Physical LG testing is pending for this revision.
+
 The five additional scene animations and miniature Studio preview passed short desktop Chrome 158 cadence and motion preference checks on 2026-12-17. Mean 960×540 synchronous canvas time was below 1 ms per scene. The app still targets Chrome 87. Chromium 108 and physical TV memory, thermal behaviour and displayed frame rate remain unverified. [Measurements](PROGRESS.md)
 
 On 2026-12-17 desktop Chrome 158 averaged 30 draws/s for the driving rover and all other scenes at 1920×1080. Solar Flare uses decoded PNG plates and cached Canvas 2D sprites. Check texture memory, cold starts and sustained frame pacing on physical hardware before release.

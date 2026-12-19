@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased – Dashboard navigation
+
+- The dashboard sidebar uses smaller icons and labels with more compact spacing. On TV layouts, the Nexus mark sits above the wordmark.
+
 ## Unreleased – IoT Home
 
 - Added IoT Home beside Front Door, with a read-only view for the Beko washer-dryer and support for more devices through gateway configuration. [Setup and architecture](docs/adr/0014-iot-home.md)

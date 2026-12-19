@@ -1,21 +1,21 @@
 :root { --rail-width: clamp(200px, 17.94vw, 345px); --home-accent: #00f1dc; }
+:root:not(.studio-route) .nexus-shell { --rail-width: clamp(184px, 13.7vw, 268px); }
 
 .nexus-rail.rail {
   z-index: 5;
-  padding: clamp(22px, 2.15vw, 42px) clamp(18px, 2.15vw, 42px);
+  padding: clamp(18px, 1.55vw, 30px) clamp(10px, 1vw, 20px);
   background: radial-gradient(ellipse at 70% 47%, #060e1d, #020715 70%);
   border-color: #2d3b4d;
 }
 
-.nexus-brand { gap: clamp(12px, 1vw, 19px); color: #f6f7fb; }
-.nexus-brand svg { width: clamp(42px, 3.65vw, 70px); flex-shrink: 0; }
+.nexus-brand { flex-direction: column; gap: 8px; color: #f6f7fb; }
+.nexus-brand svg { width: clamp(36px, 2.6vw, 50px); flex-shrink: 0; }
 .nexus-brand span {
-  font-size: clamp(20px, 1.63vw, 32px);
+  font-size: clamp(15px, 1.05vw, 21px);
   font-weight: 650;
   letter-spacing: .27em;
   line-height: 1;
-  transform: scaleX(1.14);
-  transform-origin: left;
+  padding-left: .27em;
 }
 
 .nexus-nav.rail-nav {
@@ -23,15 +23,15 @@
   flex: 1 0 auto;
   flex-direction: column;
   gap: 0;
-  margin: clamp(19px, 2.6vw, 50px) -10px 0;
+  margin: clamp(16px, 1.5vw, 28px) 0 0;
 }
 .nexus-nav a {
   position: relative;
   flex: 0 0 auto;
-  min-height: clamp(45px, 4.17vw, 80px);
-  padding: 0 clamp(13px, 1.86vw, 36px);
+  min-height: clamp(42px, 3.25vw, 64px);
+  padding: 0 clamp(10px, .8vw, 16px);
   color: #f7f7fb;
-  font-size: clamp(17px, 1.58vw, 31px);
+  font-size: clamp(15px, 1.2vw, 23px);
   font-weight: 400;
   white-space: nowrap;
 }
@@ -41,16 +41,15 @@
   top: 20%;
   bottom: 20%;
   left: 0;
-  width: clamp(4px, .36vw, 7px);
+  width: clamp(3px, .25vw, 5px);
   border-radius: 5px;
   background: var(--home-accent);
   content: '';
 }
 .nexus-nav a:hover, .nexus-nav a:focus-visible { background: #123240; }
-.nexus-nav-icon { width: clamp(22px, 2.35vw, 46px); margin-right: clamp(13px, 1.5vw, 29px); flex-shrink: 0; }
+.nexus-nav a:focus-visible { outline-offset: -3px; }
+.nexus-nav-icon { width: clamp(18px, 1.5vw, 29px); margin-right: clamp(8px, .7vw, 14px); flex-shrink: 0; }
 .nexus-nav .nexus-settings { margin-top: auto; }
-.nexus-nav a[href$="/mission"] { font-size: clamp(14px, 1.21vw, 24px); }
-.nexus-nav a[href$="/mission"] svg { margin-right: .75em; }
 
 .nexus-home.dashboard {
   position: relative;
@@ -248,21 +247,21 @@
 .home-services { display: inline-flex; align-items: center; }
 
 @media (max-height: 820px) and (min-width: 701px) {
-  .nexus-rail.rail { padding-top: clamp(16px, 2.1vw, 28px); padding-bottom: 18px; }
-  .nexus-nav.rail-nav { margin-top: clamp(15px, 2.2vw, 31px); }
-  .nexus-nav a { min-height: clamp(42px, 4.17vw, 60px); }
+  .nexus-rail.rail { padding-top: 16px; padding-bottom: 14px; }
+  .nexus-nav.rail-nav { margin-top: 16px; }
+  .nexus-nav a { min-height: clamp(42px, 3.25vw, 48px); }
 }
 @media (max-width: 1000px) {
   .home-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
   .nexus-rail.rail { padding: 12px 16px 6px; }
+  .nexus-brand { flex-direction: row; }
   .nexus-brand svg { width: 31px; }
-  .nexus-brand span { font-size: 18px; }
+  .nexus-brand span { font-size: 18px; padding-left: 0; }
   .nexus-nav.rail-nav { flex-direction: row; gap: 5px; margin: 8px -2px 0; }
   .nexus-nav a { min-height: 44px; padding: 0 8px; font-size: 15px; }
   .nexus-nav a[aria-current]::before { top: auto; bottom: 0; left: 8px; width: calc(100% - 16px); height: 3px; }
-  .nexus-nav a:focus-visible { outline-offset: -3px; }
   .nexus-nav-icon { display: none; }
   .nexus-home.dashboard { padding: 12px 16px 25px; }
   .home-art { height: 365px; }

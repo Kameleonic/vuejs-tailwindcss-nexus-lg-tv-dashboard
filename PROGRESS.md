@@ -1,3 +1,7 @@
+## 2026-12-19 · Compact dashboard sidebar
+
+The shared Nexus sidebar uses smaller icons, labels and row padding. The desktop logo stacks the Nexus mark above the wordmark. Desktop Chromium verified all 11 entries and directional focus at 720p and 1080p. At 1080p the rail measures 263 px, down from 344 px. The mobile navigation remains horizontal. Typecheck, production build and 88 dashboard tests passed. Physical TV rendering of this sidebar revision is pending.
+
 ## 2026-12-19 · IoT Home (NEX-004 / ECO-55)
 
 IoT Home lists the Beko washer-dryer before setup and uses the paired gateway for read-only device status. A device mapping adds a new entry without changing the TV app. [ADR 0014](docs/adr/0014-iot-home.md)
