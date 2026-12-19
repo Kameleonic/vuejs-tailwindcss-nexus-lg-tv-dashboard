@@ -30,11 +30,11 @@ Expect an Ethernet adapter at 1 Gbps. **(you)** Optionally reserve the PC's addr
 
 ## 2. Install Sunshine (you)
 
-1. Download the installer from the official releases page: <https://github.com/SunshineStream/Sunshine/releases/latest>. On 2026-12-18, `github.com/LizardByte/Sunshine` redirected there. Get `Sunshine-Windows-installer.exe` from the release itself, not from a mirror.
+1. Download the installer from the official releases page: <https://github.com/SunshineStream/Sunshine/releases/latest>. On 2026-12-18, `github.com/LizardByte/Sunshine` redirected there. Get `Sunshine-Windows-AMD64-installer.msi` from the release itself, not from a mirror. (The latest stable release on 2026-12-18, v2026.914.233613, ships this MSI; Sunshine's development docs name a newer `Sunshine-Windows-installer.exe` bundle that is not in a stable release yet.) The release page lists a SHA-256 digest for each file; compare it with `(Get-FileHash <file> -Algorithm SHA256).Hash`.
 2. Before running it, check the signature:
 
    ```powershell
-   Get-AuthenticodeSignature "$env:USERPROFILE\Downloads\Sunshine-Windows-installer.exe" | Format-List Status, SignerCertificate
+   Get-AuthenticodeSignature "$env:USERPROFILE\Downloads\Sunshine-Windows-AMD64-installer.msi" | Format-List Status, SignerCertificate
    ```
 
    Continue only if `Status` is `Valid`. Record the signer's name. If it is unsigned or invalid, stop and report.
@@ -138,7 +138,7 @@ If the gateway runs on another machine, use the PC's private address instead of 
 Check the host directly. Look only at `<state>`, which should read `SUNSHINE_SERVER_FREE`. Don't copy `<uniqueid>` into chat or notes.
 
 ```powershell
-(Invoke-WebRequest http://127.0.0.1:47989/serverinfo -UseBasicParsing).Content -match '<state>([^<]+)</state>' | Out-Null; $Matches[1]
+[regex]::Match((curl.exe -s http://127.0.0.1:47989/serverinfo), '<state>([^<]+)</state>').Groups[1].Value
 ```
 
 Check the gateway sees it. Expect `ok`, then `free`, then your number of games:

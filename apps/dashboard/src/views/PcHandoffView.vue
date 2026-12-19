@@ -202,6 +202,6 @@ watch(() => props.screen.id, () => {
 
 .handoff-action svg { width: 1.26em; }
 .handoff-action:hover { background: #253f62; }
-.handoff-action-primary { border-color: #00f1dc; background: #00e5d3; color: #01161e; }
-.handoff-action-primary:hover { background: #84f9ed; color: #01161e; }
+.handoff-action-primary { border-color: var(--teal, #00f1dc); background: var(--teal, #00f1dc); color: #071422; }
+.handoff-action-primary:hover { background: var(--teal, #00f1dc); color: #071422; filter: brightness(1.14); }
 </style>
