@@ -304,3 +304,22 @@ describe('review fixes', () => {
     }
   });
 });
+
+describe('build-epg-channels with real iptv-org language codes', () => {
+  it('treats the two-letter en code as English, ahead of allowlist order', () => {
+    const guides = [
+      { channel: 'News.uk', feed: null, site: 'site-a.example', site_id: '1', site_name: 'News', lang: 'de' },
+      { channel: 'News.uk', feed: null, site: 'site-b.example', site_id: '2', site_name: 'News', lang: 'en' },
+    ];
+    assert.equal(chooseSite('News.uk', guides, ['site-a.example', 'site-b.example']).site, 'site-b.example');
+  });
+
+  it('writes the two-letter default when a guide entry has no language', () => {
+    const { xml } = buildEpgChannels({
+      ids: [{ tvgId: 'Quiet.uk', method: 'none' }],
+      guides: [{ channel: 'Quiet.uk', feed: null, site: 'site-a.example', site_id: '3', site_name: 'Quiet' }],
+      allowedSites: ['site-a.example'],
+    });
+    assert.match(xml, /lang="en"/);
+  });
+});

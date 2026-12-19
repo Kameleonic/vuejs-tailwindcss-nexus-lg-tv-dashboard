@@ -1,6 +1,6 @@
 # 0011 · Custom guide for iptv-org channel IDs
 
-Status: **proposed** on 2026-12-15. Phases A and C are implemented in the working tree, uncommitted and not yet independently reviewed. Phases B and D need operator authorisation (Phase 0 permissions gate) and a site allowlist before any network use.
+Status: **proposed** on 2026-12-15. Phases A and C are implemented (commit 29e5ea3; the review fixes are producer-verified only). Phase B ran once on 2026-12-16 with operator approval; the first site blocked it (see below). Phase D is not started.
 
 ## Context
 
@@ -31,6 +31,16 @@ The playlist uses iptv-org IDs (`Name.cc@Feed`). iptv-org publishes the inputs f
 | D | Scheduled builds, freshness warning and coverage in settings | Two consecutive scheduled runs; desktop UI check; then packaged webOS check. |
 
 Non-goals: hosting a public guide, scraping behind sign-in, programme images, and automatic site discovery.
+
+## Phase B run · 2026-12-16
+
+- **Approval:** the operator allowlisted mytelly.co.uk and freeview.co.uk and approved downloading iptv-org's public guides.json and blocklist.json, and one pinned grab.
+- **Coverage potential:** of 2,502 playlist channels without exact listings, 759 have a site in guides.json with the builder's feed rule, including 103 of 168 UK channels; none are blocklisted. guides.json uses two-letter language codes (en), so the builder now accepts en as English and writes lang="en".
+- **Grabber:** iptv-org/epg at b0320dd, installed with npm ci --ignore-scripts; api:load run separately; no proxy or credentials. Run: --days=2 --maxConnections=1 --delay=2000 --timeout=30000.
+- **freeview.co.uk excluded:** its parser requests details for every programme directly, outside the grabber's delay and connection limit, so it breaks decision 5. It stays off until it can run with the detail requests limited or switched off.
+- **mytelly.co.uk result:** 136 requests in 4 min 39 s. Requests 1–17 returned 416 programmes for 9 channels; every request from 18 on got HTTP 405. The site blocked the grabber, so under decision 5 it is not retried in a loop.
+- **Validation:** the 94,697-byte output declares 68 channels and passes the gateway parser as a source. Merged first, it raises channels with listings from 664 to 673 (exact from 411 to 420; approximate unchanged at 253). The new listings cover 16 Dec only.
+- **Not done:** NEXUS_EPG_FILE is not set, so the live guide is unchanged. Match counts include declared channels with no programmes (exact rose by 67 for 9 real gains), so settings coverage should count channels with listings, not matches.
 
 ## Risks
 

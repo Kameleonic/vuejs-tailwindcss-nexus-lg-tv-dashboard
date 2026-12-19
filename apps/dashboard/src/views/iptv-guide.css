@@ -275,3 +275,40 @@
 .iptv-guide .guide-schedule .guide-schedule-time strong { color: #d0dff0; font-weight: 650; }
 .iptv-guide .guide-schedule-live { margin-left: .6em; color: var(--home-accent); font-weight: 700; }
 .iptv-guide .guide-schedule .guide-schedule-desc { margin-top: 4px; color: #c3d2e6; }
+
+/* The guide fills the screen: the channel table takes the space left under the header,
+   filters and preview, and each page holds as many rows as fit, so a page never scrolls. */
+.iptv-guide {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: clamp(14px, 1.6vh, 28px);
+}
+.iptv-guide > .screen-header, .iptv-guide > .guide-links, .iptv-guide > .iptv-player { flex: none; }
+.iptv-guide > .guide-listing, .iptv-guide > .guide-details, .iptv-guide > .guide-picker {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.iptv-guide > .guide-listing { display: flex; flex-direction: column; }
+.iptv-guide .guide-listing > .guide-filters, .iptv-guide .guide-listing > .guide-message,
+.iptv-guide .guide-listing > .guide-pagination { flex: none; }
+.iptv-guide .guide-table { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.iptv-guide .guide-table-head { flex: none; }
+.iptv-guide .guide-rows,
+.iptv-guide.guide-previewing .guide-rows {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: repeat(var(--guide-page-rows, 6), minmax(0, 1fr));
+  max-height: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+.iptv-guide .guide-row,
+.iptv-guide.guide-previewing .guide-row { min-height: 0; }
+.iptv-guide .guide-empty { flex: 1 1 auto; }
+.iptv-guide .guide-schedule { align-content: start; }

@@ -204,8 +204,12 @@ describe('guide reader and schedule route', () => {
   before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-iptv-match-')); });
   after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-  function writeGuide(name) {
-    const hours = (h) => `202612142${h}0000`;
+  // `at` anchors the two hourly programmes around that instant (UTC, hour-aligned).
+  // The schedule route reads the real clock, so its test anchors to Date.now().
+  function writeGuide(name, at = NOW) {
+    const hourStart = Math.floor(at / 3600000) * 3600000;
+    const stamp = (ms) => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const hours = (h) => stamp(hourStart + h * 3600000);
     const guide = [
       '<channel id="Net.us@East"><display-name>Net National</display-name></channel>',
       programme('Net.us@East', 'Now show', '<sub-title>Part 1</sub-title><desc>Long text</desc><category>News</category><episode-num system="onscreen">E1</episode-num>', hours(0), hours(1)),
@@ -214,7 +218,7 @@ describe('guide reader and schedule route', () => {
     ].join('');
     const { channels } = parse([['Net.us@KAAA', 'Net KAAA']], guide);
     const file = path.join(dir, name);
-    fs.writeFileSync(file, buildSnapshot({ channels, playback: false, importedAt: new Date(NOW).toISOString() }));
+    fs.writeFileSync(file, buildSnapshot({ channels, playback: false, importedAt: new Date(at).toISOString() }));
     return { file, id: channels[0].id };
   }
 
@@ -246,7 +250,7 @@ describe('guide reader and schedule route', () => {
   });
 
   it('serves the schedule route under the gateway auth rule', async () => {
-    const { file, id } = writeGuide('route.json');
+    const { file, id } = writeGuide('route.json', Date.now());
     const start = async (env) => {
       const server = createGatewayServer({
         env: { NEXUS_IPTV_FILE: file, NEXUS_IPTV_DIR: path.join(dir, 'providers'), ...env },

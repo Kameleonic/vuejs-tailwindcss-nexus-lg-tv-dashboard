@@ -10,7 +10,9 @@ import { useChannelLogos } from '../composables/useChannelLogos'
 import './iptv-guide.css'
 
 const { channels, groups, busy, error, refresh, isFavourite, toggleFavourite, favouriteError } = useIptv()
-const rowsPerPage = 6
+const rowsPerPage = ref(6)
+const rowsList = ref<HTMLElement>()
+let rowsObserver: ResizeObserver | undefined
 const guide = ref<HTMLElement>()
 const categoryButton = ref<HTMLButtonElement>()
 const categoryPanel = ref<HTMLElement>()
@@ -46,8 +48,23 @@ const filtered = computed(() => {
     (!term || channel.name.toLocaleLowerCase().includes(term)),
   )
 })
-const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / rowsPerPage)))
-const pageRows = computed(() => filtered.value.slice(page.value * rowsPerPage, (page.value + 1) * rowsPerPage))
+const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / rowsPerPage.value)))
+const pageRows = computed(() => filtered.value.slice(page.value * rowsPerPage.value, (page.value + 1) * rowsPerPage.value))
+
+// Fit as many rows as the table has room for, so a page never needs scrolling.
+// Rows stay readable: about 62 px each at 1080p, 54 px while a preview is playing.
+function fitRows() {
+  const height = rowsList.value?.clientHeight ?? 0
+  if (!height) return
+  const minimum = window.innerHeight * (selectedChannel.value ? 0.05 : 0.057)
+  rowsPerPage.value = Math.min(14, Math.max(3, Math.floor(height / Math.max(40, minimum))))
+}
+watch(rowsList, (element, previous) => {
+  if (previous) rowsObserver?.unobserve(previous)
+  if (element) { rowsObserver?.observe(element); fitRows() }
+})
+// Keep the first channel on screen in view when the page size changes.
+watch(rowsPerPage, (size, previous) => { page.value = Math.floor(page.value * previous / size) })
 
 watch([search, category, favouritesOnly, schedulesOnly, playableOnly], () => { page.value = 0 })
 watch(pages, (count) => { page.value = Math.min(page.value, count - 1) })
@@ -193,10 +210,15 @@ async function closePreview() {
 }
 
 onMounted(() => {
+  if (typeof ResizeObserver === 'function') rowsObserver = new ResizeObserver(fitRows)
+  if (rowsList.value) { rowsObserver?.observe(rowsList.value); fitRows() }
   clockTimer = setInterval(() => { clock.value = Date.now() }, 15_000)
   guide.value?.querySelector<HTMLElement>('#iptv-guide-title')?.focus({ preventScroll: true })
 })
-onBeforeUnmount(() => clearInterval(clockTimer))
+onBeforeUnmount(() => {
+  clearInterval(clockTimer)
+  rowsObserver?.disconnect()
+})
 const { urls: logoUrls, load: loadLogo } = useChannelLogos()
 watch(pageRows, (rows) => {
   for (const channel of rows) if (channel.logo) void loadLogo(channel.id)
@@ -290,7 +312,7 @@ watch(pageRows, (rows) => {
 
       <div v-if="pageRows.length" class="guide-table">
         <div class="guide-table-head" aria-hidden="true"><span>Channel</span><span>Now</span><span>Next</span></div>
-        <ul class="guide-rows">
+        <ul ref="rowsList" class="guide-rows" :style="{ '--guide-page-rows': rowsPerPage }">
           <li v-for="(channel, index) in pageRows" :key="channel.id" class="guide-row">
             <div class="guide-channel">
               <button type="button" class="guide-favourite" data-spatial-focus :aria-pressed="isFavourite(channel.id)"

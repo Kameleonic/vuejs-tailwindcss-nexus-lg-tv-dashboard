@@ -34,6 +34,11 @@ function isBlocked(tvgId, blocklist) {
   return blocklist.some((entry) => entry.channel === channel && (entry.feed == null || entry.feed === feed));
 }
 
+// guides.json uses two-letter codes (en); three-letter eng is accepted too.
+function isEnglish(lang) {
+  return lang === 'en' || lang === 'eng';
+}
+
 // Picks one listings site for a channel from the allowlist. English first, then allowlist order.
 export function chooseSite(tvgId, guides, allowedSites) {
   const { channel, feed } = splitTvgId(tvgId);
@@ -41,7 +46,7 @@ export function chooseSite(tvgId, guides, allowedSites) {
   const candidates = guides
     .filter((guide) => guide.channel === channel && (feed ? guide.feed === feed : !guide.feed))
     .filter((guide) => rank.has(guide.site) && guide.site_id != null && String(guide.site_id) !== '');
-  candidates.sort((a, b) => (a.lang === 'eng' ? 0 : 1) - (b.lang === 'eng' ? 0 : 1) || rank.get(a.site) - rank.get(b.site));
+  candidates.sort((a, b) => (isEnglish(a.lang) ? 0 : 1) - (isEnglish(b.lang) ? 0 : 1) || rank.get(a.site) - rank.get(b.site));
   return candidates[0] ?? null;
 }
 
@@ -72,7 +77,7 @@ export function buildEpgChannels({ ids, guides, allowedSites, blocklist = [] }) 
     if (!guide) { summary.noSite++; continue; }
     rows.push({
       site: guide.site,
-      lang: guide.lang || 'eng',
+      lang: guide.lang || 'en',
       xmltvId: item.tvgId,
       siteId: String(guide.site_id),
       name: guide.site_name || splitTvgId(item.tvgId).channel,
