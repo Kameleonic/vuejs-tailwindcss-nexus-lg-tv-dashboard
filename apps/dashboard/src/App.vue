@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import AmbientOverlay from './components/AmbientOverlay.vue'
 import NavigationRail from './components/NavigationRail.vue'
@@ -23,6 +23,8 @@ const { ambientActive, close, refresh } = useAmbientIdle(() =>
   || doorbell.ringBanner.visible || doorbell.isLive || doorbell.isWaking
   || doorbell.status.state === 'ringing',
 )
+
+provide('ambienceCovered', ambientActive)
 
 watch(() => router.currentRoute.value.path, () => {
   close(false)
@@ -63,11 +65,13 @@ function onVisibilityChange() {
   hidden.value = document.hidden
   if (document.visibilityState === 'visible') {
     reconnectIfNeeded()
+    if (dashboard.dataSource === 'live') void dashboard.refreshLive()
   }
 }
 
 onMounted(() => {
   doorbell.connectEvents()
+  dashboard.startPolling()
   window.addEventListener('online', onOnline)
   document.addEventListener('visibilitychange', onVisibilityChange)
   reconnectTimer = setInterval(() => {
@@ -80,6 +84,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('online', onOnline)
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  dashboard.stopPolling()
   if (reconnectTimer) {
     clearInterval(reconnectTimer)
     reconnectTimer = null

@@ -18,9 +18,28 @@
 :root[data-appearance-theme]:not([data-appearance-theme='neon-horizon']) .home-feature-primary {
   background: var(--appearance-accent);
 }
-:root[data-wallpaper]:not([data-wallpaper='neon-horizon']) .home-art {
+:root[data-wallpaper] .home-art {
   background-size: auto, auto, cover, auto;
   background-position: center, center, center 53%, center;
+}
+:root[data-wallpaper='neon-horizon'] .home-art {
+  background-position: center, center, right 53%, center;
+}
+
+/* The live layers sit above the static fallback and need the same scrim. */
+:root[data-appearance-living='on'] .home-art::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(0deg, #030916, transparent 15%),
+    linear-gradient(90deg, #03091677, transparent 58%);
+}
+:root:is([data-wallpaper='arctic-pulse'], [data-wallpaper='solar-flare']) .home-art::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(0deg, #030916, transparent 15%),
+    linear-gradient(90deg, #030916d8, #03091688 28%, transparent 57%);
 }
 .home-header {
   position: relative;
@@ -53,7 +72,6 @@
 }
 :root[data-appearance-theme] .home-feature-label::before { background: var(--appearance-secondary); }
 
-:root[data-appearance-living='off'] .home-art > span,
 :root[data-appearance-living='off'] .screen-header-art > span {
   display: none;
 }
@@ -67,7 +85,6 @@
   transition: none !important;
 }
 
-:root[data-appearance-motion='off'] .home-art > span,
 :root[data-appearance-motion='off'] .screen-header-art > span {
   display: none;
 }

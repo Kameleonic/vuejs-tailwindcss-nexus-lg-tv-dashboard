@@ -8,6 +8,90 @@ GS-4 runbook added at [docs/gaming-setup.md](docs/gaming-setup.md), with `script
 
 Not verified: Sunshine on the PC, Moonlight TV on this TV, the luna launch with parameters, controller input, Wake-on-LAN, latency and audio sync. The PC is on Wi-Fi only.
 
+## 2026-12-17 · Five companion scenes
+
+Added shuttle traffic, a ferry and wake, migrating birds and ice, a perspective-projected satellite, and a coupe with grid-synchronised lighting. Four lake surfaces now refract the underlying art. The miniature Studio preview follows the Home crop. See [ADR 0012](docs/adr/0012-layered-ambience.md).
+
+Isolated Chrome 158 at 1920×1080, local Vite build, API requests blocked. Measured synchronous render time in ms using performance.now() around the draw in 3.5 s idle samples at 960×540, before and after. Solar Flare served as an unchanged control. These measurements exclude deferred painting and GPU compositing.
+
+| Scene | Before | After | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.448 | 0.577 | 0.8 |
+| Tokyo Midnight | 0.263 | 0.397 | 0.6 |
+| Arctic Pulse | 0.402 | 0.637 | 0.9 |
+| Solar Flare | 0.350 | 0.331 | 0.6 |
+| Synthwave | 0.132 | 0.205 | 0.3 |
+| Obsidian | 0.353 | 0.994 | 1.4 |
+
+After the change each idle, Home and Studio canvas averaged 30 draws/s with a 33 ms p95 draw interval and no observed gaps over 50 ms. Studio and Home samples lasted 1.1 s each. Both animation switches stopped repeated draws in Studio and idle for every scene. Reduced motion stopped repeated Studio draws. Inspected crops and verified the 66 dashboard tests, vue-tsc, diff check and production build. Existing HLS chunk size warning remains. No physical-device or long-duration measurements.
+
+## 2026-12-17 · Solar Flare drive and camera travel
+
+The rover now has independently suspended bodywork, rolling tyres, dust and five speeds of passing terrain. All six themes have bounded camera travel. See [ADR 0012](docs/adr/0012-layered-ambience.md).
+
+Isolated desktop Chrome 158 at 1920×1080 averaged 30 draws/s in all 18 scene and view combinations. The 95th percentile draw interval was 33–34 ms. No sampled interval exceeded 50 ms. Home and Studio samples lasted 1.1 s each. Idle samples lasted 10 s for Solar Flare and 1.5 s for each other theme. Both animation switches and reduced motion stopped repeated Solar Flare draws. Checked the terrain at six points through 267 s.
+
+Mean synchronous render time in ms for the 960×540 idle canvas. The prior column uses the previous pass's 300-frame benchmark below. Live sampling differs, so the differences cannot be attributed solely to the artwork. GPU compositing and display presentation are outside these measurements.
+
+| Scene | Prior | Live | Live p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.320 | 0.513 | 0.7 |
+| Tokyo Midnight | 0.177 | 0.271 | 0.5 |
+| Arctic Pulse | 0.265 | 0.478 | 0.7 |
+| Solar Flare | 0.101 | 0.248 | 0.4 |
+| Synthwave | 0.058 | 0.149 | 0.2 |
+| Obsidian | 0.244 | 0.462 | 0.7 |
+
+All 64 dashboard tests, vue-tsc and production build passed. Vite flagged the existing HLS chunk size. Physical TV performance remains unverified.
+
+## 2026-12-16 · Ambient backgrounds
+
+### Layered artwork and moving Synthwave grid
+
+All six scenes now composite native-resolution artwork cutouts with canvas effects. The sun and road in Synthwave are procedural. See [ADR 0012](docs/adr/0012-layered-ambience.md). Dashboard tests passed (60), as did vue-tsc and the production build. Desktop Chrome 158 at 1920×1080 averaged 30 draws/s in each of the 18 combinations of wallpaper and view. The 95th percentile interval was 33–34 ms with no sampled gaps over 50 ms. Samples ran for 3 seconds on idle and 1.1 seconds each on Home and Studio. Both animation switches and reduced motion stopped repeated Synthwave draws.
+
+Synchronous render cost in ms at 960×540, measured with performance.now() over 300 frames per scene after 30 warm-up frames. Includes transform updates, excludes deferred painting and GPU compositing. Small differences are within timing variability. Physical TV and long-run performance remain unverified.
+
+| Scene | Before | After | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.283 | 0.320 | 0.5 |
+| Tokyo Midnight | 0.144 | 0.177 | 0.3 |
+| Arctic Pulse | 0.265 | 0.265 | 0.4 |
+| Solar Flare | 0.126 | 0.101 | 0.2 |
+| Synthwave | 0.087 | 0.058 | 0.1 |
+| Obsidian | 0.258 | 0.244 | 0.4 |
+
+### Previous passes
+
+Neon orbit and scene polish follow-up. The ringed city now uses the same renderer on Home, Studio and idle, including 81- and 102-second orbital tracks. The separate aurora remains in Music. Chrome 158 at 1920×1080 measured 30 draws/s on each view, with 33–34 ms p95 intervals and no gaps over 50 ms during the samples (3 seconds idle, 1.2 seconds each on Home and Studio per theme). Both animation switches and reduced motion stopped repeated Neon draws. All 58 dashboard tests, type checking, production build and ecosystem check passed.
+
+Mean synchronous render cost in ms at 960×540, with 30 warm-up and 300 timed frames per scene. Neon compares the scene renderer across both passes. The previous idle-only mountain aurora used a different canvas.
+
+| Scene | Before | After | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.100 | 0.279 | 0.4 |
+| Tokyo Midnight | 0.134 | 0.145 | 0.2 |
+| Arctic Pulse | 0.257 | 0.262 | 0.4 |
+| Solar Flare | 0.095 | 0.103 | 0.2 |
+| Synthwave | 0.064 | 0.079 | 0.2 |
+| Obsidian | 0.239 | 0.231 | 0.3 |
+
+Obsidian follow-up in desktop Chrome 158 added 78-second and 115-second orbital lanes. At 960×540 the mean rose from 0.110 to 0.241 ms over 600 timed calls after 30 warm-up frames. The idle preview drew 120 frames in four seconds. All 57 dashboard tests passed, including the orbit and occlusion check. Type checking and build passed. The original six-scene comparison follows.
+
+NEX-004 desktop review covered all six wallpapers on Home, Studio and idle. Frame scheduling carries fractional refresh intervals forward and pauses covered routes. Both animation switches, reduced motion and simulated document hiding stopped repeated canvas draws. Dashboard tests passed (56), as did vue-tsc, the production build and the companion ecosystem check.
+
+Headless Chromium 148 on Windows, 30 warm-up frames then 300 timed calls per renderer with performance.now(). Values measure synchronous canvas work in milliseconds, excluding deferred compositing. Idle cadence sampled separately for 2.1 seconds per wallpaper at 1920×1080 was about 30 fps. No TV or simulator results.
+
+| Renderer | Mean before | Mean after | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon, 960×540 | 0.089 | 0.101 | 0.2 |
+| Tokyo Midnight, 960×540 | 0.109 | 0.129 | 0.2 |
+| Arctic Pulse, 960×540 | 0.213 | 0.261 | 0.4 |
+| Solar Flare, 960×540 | 0.072 | 0.091 | 0.2 |
+| Synthwave, 960×540 | 0.058 | 0.067 | 0.1 |
+| Obsidian, 960×540 | 0.132 | 0.101 | 0.2 |
+| Neon idle aurora, 1000×560 | 7.768 | 2.684 | 2.9 |
+
 ## 2026-12-15 · Doorbell: live audio
 
 The doorbell player now plays the C31's audio. The DevSwarm C31 bridge muxes the camera's Opus audio as AAC-LC into the fragmented MP4 that the gateway already proxies; the gateway is unchanged.

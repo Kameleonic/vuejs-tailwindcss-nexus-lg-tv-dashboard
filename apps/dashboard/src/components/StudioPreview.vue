@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import HomeIcon from './HomeIcon.vue'
-import { orderedShortcuts, wallpaperUrl } from '../data/appearance'
+import ThemeAmbience from './ThemeAmbience.vue'
+import { appearance, orderedShortcuts } from '../data/appearance'
 
 const previews = [
   { title: 'Aurora', url: new URL('../assets/aurora.png', import.meta.url).href },
@@ -23,7 +24,10 @@ const menu = [
       <span class="studio-preview-settings"><HomeIcon name="pair" /> Settings</span>
     </div>
     <div class="studio-preview-body" aria-hidden="true">
-      <img :src="wallpaperUrl" alt="" class="studio-preview-wallpaper" />
+      <div class="studio-preview-wallpaper">
+        <ThemeAmbience :scene="appearance.wallpaper" :resolution="0.5"
+          :position-x="appearance.wallpaper === 'neon-horizon' ? 1 : 0.5" :position-y="0.53" preview />
+      </div>
       <div class="studio-preview-feature">
         <span>Good evening, Alex</span>
         <small>Now featured</small>

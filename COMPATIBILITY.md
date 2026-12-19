@@ -1,5 +1,15 @@
 # Compatibility and capability matrix
 
+The five additional scene animations and miniature Studio preview passed short desktop Chrome 158 cadence and motion preference checks on 2026-12-17. Mean 960×540 synchronous canvas time was below 1 ms per scene. The app still targets Chrome 87. Chromium 108 and physical TV memory, thermal behaviour and displayed frame rate remain unverified. [Measurements](PROGRESS.md)
+
+On 2026-12-17 desktop Chrome 158 averaged 30 draws/s for the driving rover and all other scenes at 1920×1080. Solar Flare uses decoded PNG plates and cached Canvas 2D sprites. Check texture memory, cold starts and sustained frame pacing on physical hardware before release.
+
+The layered wallpapers use CSS polygon clipping, transforms and Canvas 2D. Desktop Chrome 158 passed short 1920×1080 cadence checks on 2026-12-16. Verify compositing cost and memory on the target TV before delivery. [Timing notes](PROGRESS.md)
+
+The Neon Horizon orbit pass was checked on 2026-12-16 in desktop Chrome 158 at 1920×1080. All six themes averaged 30 canvas draws/s in short Home, Studio and idle samples. See PROGRESS.md for timing scope and earlier measurements.
+
+On 2026-12-16, desktop Chromium 148 at 1920×1080 averaged approximately 30 canvas draws per second for each idle wallpaper in short samples. The Chrome 87 build passed. Chromium 108, webOS simulator performance, physical TV frame pacing and extended playback remain unverified.
+
 Desktop Chromium preview and fullscreen were verified on 2026-12-14. No physical TV playback result is claimed. See [IPTV setup](docs/iptv.md).
 
 Mission Control was tested with a Windows gateway and desktop browser on 2026-12-14. Rates use Windows netstat or Linux /proc/net/dev and require two samples. Linux, simulator and TV behaviour remain unverified. Storage measures the gateway working volume.

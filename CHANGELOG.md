@@ -4,6 +4,20 @@
 
 - The Gaming screen lists games from a gateway catalogue file, with box art. Choosing one checks the PC's Sunshine host, can wake the PC, and opens Moonlight TV straight into that game. If another game is running, Nexus offers to resume it. [ADR 0013](docs/adr/0013-pc-game-launch.md)
 
+## Unreleased — Animated backgrounds
+
+- Neon Horizon gains passing shuttles, Tokyo Midnight a ferry with a broken reflection, Arctic Pulse a migrating flock and drifting ice, Obsidian a rotating satellite, and Synthwave a coupe lit by the moving grid. Four lakes now refract their painted reflections. Studio’s miniature Home preview animates with the selected background.
+
+- Solar Flare’s rover now rolls over moving terrain with rotating tyres, suspension travel and trailing dust. All six wallpapers have extra room for subtle camera movement.
+
+- The six wallpapers now have independently moving depth layers. Synthwave redraws the striped sun and road continuously. Neon Horizon and Obsidian gain slow comets that pass behind the skyline. [ADR 0012](docs/adr/0012-layered-ambience.md)
+
+- Neon Horizon now uses its ringed city artwork across Home, Studio and idle. Cyan and pink highlights orbit on separate tracks. Music retains the mountain aurora.
+- Tokyo adds moving bridge lights and blossom gusts. Arctic adds travelling rays and reflected pulses, Solar adds textured rover dust and headlight glints, and Synthwave adds light sweeps across the sun and grid.
+- Obsidian now has two slowly orbiting silver lanes that disappear behind the planet and foreground peaks.
+- All six wallpapers now have artwork-aligned effects. Idle mode pauses the covered canvases, and Studio shows still previews when animations are disabled.
+- Music reuses cached aurora strands. Arctic Pulse and Solar Flare have stronger shading behind the clock and Home text.
+
 ## Unreleased — IPTV guide matching and programme details
 
 - More channels get listings: guide channels are now also matched ignoring case, without the iptv-org feed suffix, and by display name. These fallbacks need a single, same-country match, and listings borrowed from another feed are marked "≈". [ADR 0010](docs/adr/0010-iptv-guide-matching-and-details.md)

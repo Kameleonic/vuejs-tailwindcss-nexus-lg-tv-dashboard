@@ -803,3 +803,16 @@ progress::-moz-progress-bar { background: var(--teal); }
 @media (prefers-reduced-motion: reduce) {
   [data-spatial-focus], .facts-enter-active, .facts-leave-active { transition: none; }
 }
+
+/* Text for screen readers only: kept in the accessibility tree, removed from the layout. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -9,6 +9,8 @@ import HomeIcon from '../components/HomeIcon.vue'
 import HomeQuickAccess from '../components/HomeQuickAccess.vue'
 import HomeSupportIcon from '../components/HomeSupportIcon.vue'
 import LivingSky from '../components/LivingSky.vue'
+import ThemeAmbience from '../components/ThemeAmbience.vue'
+import { appearance } from '../data/appearance'
 import RecentActivity from '../components/RecentActivity.vue'
 import ServiceStatus from '../components/ServiceStatus.vue'
 import { useDashboardStore } from '../stores/dashboard'
@@ -63,10 +65,9 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
 <template>
   <main class="dashboard nexus-home" :data-mode="dashboard.dataSource">
     <div class="home-art" aria-hidden="true">
+      <ThemeAmbience :scene="appearance.wallpaper"
+        :position-x="appearance.wallpaper === 'neon-horizon' ? 1 : 0.5" :position-y="0.53" />
       <LivingSky />
-      <span class="home-shooting-star"></span>
-      <span class="home-glints"></span>
-      <span class="home-water"></span>
     </div>
     <header class="home-header">
       <span class="home-source">

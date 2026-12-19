@@ -71,61 +71,12 @@
   background:
     linear-gradient(0deg, #030916 0%, transparent 15%),
     linear-gradient(90deg, #03091677, transparent 58%),
-    url('./assets/home.png') right center / 123% 100% no-repeat,
+    url('./assets/home.png') right 53% / cover no-repeat,
     radial-gradient(ellipse at 88% 45%, #11263c, #030916 62%);
   animation: home-reveal 350ms ease-out both;
 }
 @keyframes home-reveal { from { opacity: .65; } to { opacity: 1; } }
 
-.home-shooting-star {
-  position: absolute;
-  top: 14%;
-  left: 51%;
-  width: clamp(32px, 7vw, 134px);
-  height: 2px;
-  border-radius: 50%;
-  background: linear-gradient(90deg, #e1fbff, #70cff9a6 16%, transparent);
-  filter: drop-shadow(0 0 3px #6fe3ff);
-  opacity: 0;
-  animation: home-shoot 13s linear infinite;
-}
-
-@keyframes home-shoot {
-  0%, 91% { opacity: 0; transform: translate(14vw, -5.5vw) rotate(-22deg); }
-  93% { opacity: .8; }
-  99%, 100% { opacity: 0; transform: translate(-7vw, 3vw) rotate(-22deg); }
-}
-
-.home-glints {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 43% 15%, #bcf5ff99 0, transparent 3px),
-    radial-gradient(circle at 89% 24%, #ffd6eeab 0, transparent 2px),
-    radial-gradient(circle at 71% 64%, #e5f9fc9e 0, transparent 4px),
-    radial-gradient(circle at 84% 53%, #ffc8f6 0, transparent 3px),
-    radial-gradient(circle at 92% 57%, #c3efffb5 0, transparent 3px);
-  animation: home-glimmer 7s ease-in-out infinite alternate;
-}
-
-@keyframes home-glimmer {
-  0%, 38% { opacity: .16; }
-  72%, 100% { opacity: .78; }
-}
-
-.home-water {
-  position: absolute;
-  inset: 79% -3% 0 31%;
-  background: linear-gradient(90deg, transparent 4%, #f645ca 19%, transparent 27%, #48edff 43%, transparent 56%, #ff5cce 72%, transparent);
-  -webkit-mask-image: repeating-linear-gradient(0deg, transparent 0 5px, #000a 6px, transparent 8px);
-  mask-image: repeating-linear-gradient(0deg, transparent 0 5px, #000a 6px, transparent 8px);
-  animation: home-shimmer 6s ease-in-out infinite alternate;
-}
-
-@keyframes home-shimmer {
-  from { opacity: .10; transform: translateX(-2%); }
-  to { opacity: .33; transform: translateX(2%); }
-}
 .home-header {
   display: flex;
   align-items: center;
@@ -315,7 +266,6 @@
   .nexus-nav-icon { display: none; }
   .nexus-home.dashboard { padding: 12px 16px 25px; }
   .home-art { height: 365px; }
-  .home-art { background-position: 54% center; background-size: auto, auto, auto 100%, auto; }
   .home-greeting { margin-top: 14px; }
   .home-quick { margin-top: 42px; }
   .home-continue-grid { grid-template-columns: 1fr; }
@@ -323,5 +273,4 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .home-art { animation: none; }
-  .home-art > span { display: none; }
 }
