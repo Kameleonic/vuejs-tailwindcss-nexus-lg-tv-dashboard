@@ -18,3 +18,4 @@ ADRs record accepted, significant architecture choices and their context. Propos
 - [0011: Custom guide for iptv-org channel IDs](0011-iptv-custom-guide.md) — proposed
 - [0012: Layered wallpaper motion](0012-layered-ambience.md) — implemented locally on 2026-12-16
 - [0013: Launch PC games from Nexus through Moonlight TV](0013-pc-game-launch.md) — implemented in source on 2026-12-18, no device test
+- [0014: IoT Home and read-only device status](0014-iot-home.md)

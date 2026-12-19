@@ -15,6 +15,7 @@ const items: readonly RailItem[] = [
   { key: 'tv', label: 'Live TV', to: { path: '/tv' } },
   { key: 'gaming', label: 'Gaming', to: { path: '/gaming' } },
   { key: 'doorbell', label: 'Front Door', to: { path: '/doorbell' } },
+  { key: 'iot', label: 'IoT Home', to: { path: '/iot' } },
   { key: 'desktop', label: 'Desktop', to: { path: '/desktop' } },
   { key: 'activity', label: 'Activity', to: { path: '/', hash: '#activity' } },
   { key: 'music', label: 'Music', to: { path: '/music' } },

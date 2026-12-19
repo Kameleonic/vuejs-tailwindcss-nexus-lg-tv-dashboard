@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased – IoT Home
+
+- Added IoT Home beside Front Door, with a read-only view for the Beko washer-dryer and support for more devices through gateway configuration. [Setup and architecture](docs/adr/0014-iot-home.md)
+
 ## Unreleased — Launch PC games from the TV
 
 - The Gaming screen lists games from a gateway catalogue file, with box art. Choosing one checks the PC's Sunshine host, can wake the PC, and opens Moonlight TV straight into that game. If another game is running, Nexus offers to resume it. [ADR 0013](docs/adr/0013-pc-game-launch.md)

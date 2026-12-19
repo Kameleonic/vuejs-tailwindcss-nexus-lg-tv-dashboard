@@ -1,3 +1,11 @@
+## 2026-12-19 · IoT Home (NEX-004 / ECO-55)
+
+IoT Home lists the Beko washer-dryer before setup and uses the paired gateway for read-only device status. A device mapping adds a new entry without changing the TV app. [ADR 0014](docs/adr/0014-iot-home.md)
+
+Independent desktop Chromium checks with simulated readings covered the Beko countdown, a second generic device, stale and unconfigured states, pairing, directional focus, Back and the completion alert. Gateway tests cover the mapped entity boundary and unavailable readings.
+
+The LG Developer Mode connection listed the existing Nexus app. Home Assistant responded on the workstation, and owner, core and integration onboarding steps were incomplete. This establishes TV reachability and Home Assistant availability on loopback. Physical IoT Home rendering and a real Beko cycle remain open.
+
 ## 2026-12-18 · Launch PC games from the TV (GS-0 to GS-3)
 
 Source work only; see [ADR 0013](docs/adr/0013-pc-game-launch.md) for the source findings, contract and security model. New gateway routes `GET /api/v1/gaming/catalog`, `GET /api/v1/gaming/art/<id>` and `POST /api/v1/gaming/launch`; Gaming screen game grid with launch, wake, busy/resume and offline states.

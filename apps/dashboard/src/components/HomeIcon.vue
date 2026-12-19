@@ -27,6 +27,12 @@ defineProps<{ name: string }>()
       <rect x="6" y="2" width="20" height="28" rx="5" /><circle cx="16" cy="11" r="4" />
       <path d="M16 24h.1" />
     </g>
+    <path v-else-if="name === 'iot'" d="M3 13 16 3l13 10M6 12v15h5m15-15v15h-6m-4 0v-5m-4-5h8v2a4 4 0 0 1-8 0zm2 0v-4m4 4v-4" />
+    <g v-else-if="name === 'washer'">
+      <rect x="4" y="2" width="24" height="28" rx="3" />
+      <circle cx="16" cy="19" r="6" />
+      <path d="M4 9h24M9 5.5h2m10 0h2" />
+    </g>
     <g v-else-if="name === 'desktop'"><rect x="2" y="3" width="28" height="19" rx="3" /><path d="M16 22v7m-8 0h16" /></g>
     <path v-else-if="name === 'activity'" d="M1 17h7l4-11 6 23 4-12h9" />
     <g v-else-if="name === 'mission'">

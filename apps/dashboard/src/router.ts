@@ -26,6 +26,7 @@ export const router = createRouter({
     { path: '/tv/guide', component: () => import('./views/IptvView.vue') },
     { path: '/settings/iptv', component: () => import('./views/IptvSettingsView.vue') },
     { path: '/doorbell', component: DoorbellView },
+    { path: '/iot', component: () => import('./views/IotHomeView.vue') },
     { path: '/gaming', component: PcHandoffView, props: { screen: gamingScreen } },
     { path: '/desktop', component: PcHandoffView, props: { screen: desktopScreen } },
     { path: '/settings', component: SettingsView },

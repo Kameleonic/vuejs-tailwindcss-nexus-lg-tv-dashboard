@@ -98,6 +98,7 @@ const ROUTE_METHODS = new Map([
   ['/api/v1/mission', ['GET', 'OPTIONS']],
   ['/api/v1/iptv', ['GET', 'OPTIONS']],
   ['/api/v1/weather', ['GET', 'OPTIONS']],
+  ['/api/v1/devices', ['GET', 'OPTIONS']],
   ['/api/v1/handoff/status', ['GET', 'OPTIONS']],
   ['/api/v1/gaming/catalog', ['GET', 'OPTIONS']],
   ['/api/v1/gaming/launch', ['POST', 'OPTIONS']],
@@ -173,6 +174,7 @@ export function createRequestHandler(context) {
     library,
     auth,
     weather,
+    devices,
     missionMetrics,
     iptv,
     gaming = null,
@@ -396,6 +398,10 @@ export function createRequestHandler(context) {
       }
       doorbell.streamFeed(feedMatch[1], req, res, cors.headers, { fetchImpl });
       return;
+    }
+
+    if (pathname === '/api/v1/devices') {
+      return sendJson(res, 200, await devices.list(), cors.headers);
     }
 
     if (pathname === '/api/v1/weather') {

@@ -13,6 +13,7 @@ import {
   readGatewayHost,
 } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
+import { createDeviceService } from './devices.mjs';
 import { createEventHistory } from './event-history.mjs';
 import { createGamingService } from './gaming.mjs';
 import { redactForLog, sendError } from './http-response.mjs';
@@ -66,6 +67,7 @@ export function createGatewayServer(options = {}) {
     library,
     auth,
     weather,
+    devices: createDeviceService({ env, fetchImpl: options.fetchImpl }),
     missionMetrics,
     iptv: createIptvService({
       legacyFile: env.NEXUS_IPTV_FILE?.trim() || join(homedir(), '.nexus-tv', 'iptv.json'),
