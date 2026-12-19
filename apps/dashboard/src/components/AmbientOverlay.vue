@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import AmbientAurora from './AmbientAurora.vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
+import ThemeAmbience from './ThemeAmbience.vue'
 import HeaderWeather from './HeaderWeather.vue'
 import { appearance, wallpaperUrl } from '../data/appearance'
 
+// The overlay itself stays live while the underlying route is covered.
+provide('ambienceCovered', ref(false))
 const overlay = ref<HTMLElement>()
+// The panoramic Neon artwork needs a rightward crop to keep the ring in view.
+const artX = computed(() => appearance.wallpaper === 'neon-horizon' ? 0.94 : 0.5)
 const positions = [
   { x: 0, y: 0 },
   { x: 2.8, y: -2.1 },
@@ -33,9 +37,9 @@ onBeforeUnmount(() => clearInterval(drift))
     aria-label="Ambient display"
     tabindex="-1"
     :data-motion="appearance.motion ? 'on' : 'off'"
-    :style="appearance.wallpaper !== 'neon-horizon' ? { '--idle-art': `url('${wallpaperUrl}')` } : undefined"
+    :style="{ backgroundImage: `url('${wallpaperUrl}')`, backgroundPosition: `${artX * 100}% center` }"
   >
-    <AmbientAurora v-if="appearance.wallpaper === 'neon-horizon'" />
+    <ThemeAmbience class="idle-ambience" :scene="appearance.wallpaper" :position-x="artX" :resolution="0.5" />
     <div
       class="idle-clock"
       :style="{ transform: `translate(${positions[position].x}vw, ${positions[position].y}vh)` }"
@@ -51,10 +55,17 @@ onBeforeUnmount(() => clearInterval(drift))
   position: fixed;
   z-index: 100;
   inset: 0;
-  background-image: var(--idle-art, url('../assets/ambient.png'));
   overscroll-behavior: contain;
   touch-action: none;
   user-select: none;
+}
+
+.idle-ambience { z-index: -2; }
+
+:root:is([data-wallpaper='arctic-pulse'], [data-wallpaper='solar-flare']) .idle-ambient::after {
+  background:
+    radial-gradient(ellipse 46% 53% at 13% 47%, #040c1add, transparent),
+    linear-gradient(0deg, #040c1ac4, transparent 24%);
 }
 
 .idle-clock {

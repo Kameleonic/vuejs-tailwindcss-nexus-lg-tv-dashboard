@@ -66,7 +66,6 @@
 
 .nexus-shell[data-nexus-quiet='true'] .living-sky span,
 .nexus-shell[data-nexus-quiet='true'] .home-art,
-.nexus-shell[data-nexus-quiet='true'] .home-art > span,
 .nexus-shell[data-nexus-quiet='true'] .screen-header-stars,
 .nexus-shell[data-nexus-quiet='true'] .screen-header-glints {
   animation-play-state: paused;

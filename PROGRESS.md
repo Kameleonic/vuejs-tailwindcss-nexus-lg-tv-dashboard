@@ -1,4 +1,143 @@
-# Project progress
+## 2026-12-18 · Launch PC games from the TV (GS-0 to GS-3)
+
+Source work only; see [ADR 0013](docs/adr/0013-pc-game-launch.md) for the source findings, contract and security model. New gateway routes `GET /api/v1/gaming/catalog`, `GET /api/v1/gaming/art/<id>` and `POST /api/v1/gaming/launch`; Gaming screen game grid with launch, wake, busy/resume and offline states.
+
+Verified: 22 gateway and 9 dashboard tests for the feature (gateway 209 pass + 4 existing TODOs, dashboard 80/80), typecheck and build. Independent review: PASS-WITH-NOTES; all findings fixed except the shared contract-register question. Desktop Chromium at 1920×1080 against the gateway and a loopback stand-in for Sunshine `serverinfo`: art and placeholders, launch reaching the webOS call (browser preview), busy with "Resume", offline, periodic status refresh and remote Down from a tile reaching the launch actions.
+
+GS-4 runbook added at [docs/gaming-setup.md](docs/gaming-setup.md), with `scripts/gaming-catalog-from-sunshine.mjs` (9 tests; independent Haiku review, two findings fixed, two rejected against Sunshine source) to build the catalogue from Sunshine's app list. Sunshine packaging source shows its Windows firewall rules apply to all network profiles; the runbook restricts them to Private with approval.
+
+Not verified: Sunshine on the PC, Moonlight TV on this TV, the luna launch with parameters, controller input, Wake-on-LAN, latency and audio sync. The PC is on Wi-Fi only.
+
+## 2026-12-17 · Five companion scenes
+
+Added shuttle traffic, a ferry and wake, migrating birds and ice, a perspective-projected satellite, and a coupe with grid-synchronised lighting. Four lake surfaces now refract the underlying art. The miniature Studio preview follows the Home crop. See [ADR 0012](docs/adr/0012-layered-ambience.md).
+
+Isolated Chrome 158 at 1920×1080, local Vite build, API requests blocked. Measured synchronous render time in ms using performance.now() around the draw in 3.5 s idle samples at 960×540, before and after. Solar Flare served as an unchanged control. These measurements exclude deferred painting and GPU compositing.
+
+| Scene | Before | After | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.448 | 0.577 | 0.8 |
+| Tokyo Midnight | 0.263 | 0.397 | 0.6 |
+| Arctic Pulse | 0.402 | 0.637 | 0.9 |
+| Solar Flare | 0.350 | 0.331 | 0.6 |
+| Synthwave | 0.132 | 0.205 | 0.3 |
+| Obsidian | 0.353 | 0.994 | 1.4 |
+
+After the change each idle, Home and Studio canvas averaged 30 draws/s with a 33 ms p95 draw interval and no observed gaps over 50 ms. Studio and Home samples lasted 1.1 s each. Both animation switches stopped repeated draws in Studio and idle for every scene. Reduced motion stopped repeated Studio draws. Inspected crops and verified the 66 dashboard tests, vue-tsc, diff check and production build. Existing HLS chunk size warning remains. No physical-device or long-duration measurements.
+
+## 2026-12-17 · Solar Flare drive and camera travel
+
+The rover now has independently suspended bodywork, rolling tyres, dust and five speeds of passing terrain. All six themes have bounded camera travel. See [ADR 0012](docs/adr/0012-layered-ambience.md).
+
+Isolated desktop Chrome 158 at 1920×1080 averaged 30 draws/s in all 18 scene and view combinations. The 95th percentile draw interval was 33–34 ms. No sampled interval exceeded 50 ms. Home and Studio samples lasted 1.1 s each. Idle samples lasted 10 s for Solar Flare and 1.5 s for each other theme. Both animation switches and reduced motion stopped repeated Solar Flare draws. Checked the terrain at six points through 267 s.
+
+Mean synchronous render time in ms for the 960×540 idle canvas. The prior column uses the previous pass's 300-frame benchmark below. Live sampling differs, so the differences cannot be attributed solely to the artwork. GPU compositing and display presentation are outside these measurements.
+
+| Scene | Prior | Live | Live p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.320 | 0.513 | 0.7 |
+| Tokyo Midnight | 0.177 | 0.271 | 0.5 |
+| Arctic Pulse | 0.265 | 0.478 | 0.7 |
+| Solar Flare | 0.101 | 0.248 | 0.4 |
+| Synthwave | 0.058 | 0.149 | 0.2 |
+| Obsidian | 0.244 | 0.462 | 0.7 |
+
+All 64 dashboard tests, vue-tsc and production build passed. Vite flagged the existing HLS chunk size. Physical TV performance remains unverified.
+
+## 2026-12-16 · Ambient backgrounds
+
+### Layered artwork and moving Synthwave grid
+
+All six scenes now composite native-resolution artwork cutouts with canvas effects. The sun and road in Synthwave are procedural. See [ADR 0012](docs/adr/0012-layered-ambience.md). Dashboard tests passed (60), as did vue-tsc and the production build. Desktop Chrome 158 at 1920×1080 averaged 30 draws/s in each of the 18 combinations of wallpaper and view. The 95th percentile interval was 33–34 ms with no sampled gaps over 50 ms. Samples ran for 3 seconds on idle and 1.1 seconds each on Home and Studio. Both animation switches and reduced motion stopped repeated Synthwave draws.
+
+Synchronous render cost in ms at 960×540, measured with performance.now() over 300 frames per scene after 30 warm-up frames. Includes transform updates, excludes deferred painting and GPU compositing. Small differences are within timing variability. Physical TV and long-run performance remain unverified.
+
+| Scene | Before | After | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.283 | 0.320 | 0.5 |
+| Tokyo Midnight | 0.144 | 0.177 | 0.3 |
+| Arctic Pulse | 0.265 | 0.265 | 0.4 |
+| Solar Flare | 0.126 | 0.101 | 0.2 |
+| Synthwave | 0.087 | 0.058 | 0.1 |
+| Obsidian | 0.258 | 0.244 | 0.4 |
+
+### Previous passes
+
+Neon orbit and scene polish follow-up. The ringed city now uses the same renderer on Home, Studio and idle, including 81- and 102-second orbital tracks. The separate aurora remains in Music. Chrome 158 at 1920×1080 measured 30 draws/s on each view, with 33–34 ms p95 intervals and no gaps over 50 ms during the samples (3 seconds idle, 1.2 seconds each on Home and Studio per theme). Both animation switches and reduced motion stopped repeated Neon draws. All 58 dashboard tests, type checking, production build and ecosystem check passed.
+
+Mean synchronous render cost in ms at 960×540, with 30 warm-up and 300 timed frames per scene. Neon compares the scene renderer across both passes. The previous idle-only mountain aurora used a different canvas.
+
+| Scene | Before | After | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon | 0.100 | 0.279 | 0.4 |
+| Tokyo Midnight | 0.134 | 0.145 | 0.2 |
+| Arctic Pulse | 0.257 | 0.262 | 0.4 |
+| Solar Flare | 0.095 | 0.103 | 0.2 |
+| Synthwave | 0.064 | 0.079 | 0.2 |
+| Obsidian | 0.239 | 0.231 | 0.3 |
+
+Obsidian follow-up in desktop Chrome 158 added 78-second and 115-second orbital lanes. At 960×540 the mean rose from 0.110 to 0.241 ms over 600 timed calls after 30 warm-up frames. The idle preview drew 120 frames in four seconds. All 57 dashboard tests passed, including the orbit and occlusion check. Type checking and build passed. The original six-scene comparison follows.
+
+NEX-004 desktop review covered all six wallpapers on Home, Studio and idle. Frame scheduling carries fractional refresh intervals forward and pauses covered routes. Both animation switches, reduced motion and simulated document hiding stopped repeated canvas draws. Dashboard tests passed (56), as did vue-tsc, the production build and the companion ecosystem check.
+
+Headless Chromium 148 on Windows, 30 warm-up frames then 300 timed calls per renderer with performance.now(). Values measure synchronous canvas work in milliseconds, excluding deferred compositing. Idle cadence sampled separately for 2.1 seconds per wallpaper at 1920×1080 was about 30 fps. No TV or simulator results.
+
+| Renderer | Mean before | Mean after | After p95 |
+| --- | ---: | ---: | ---: |
+| Neon Horizon, 960×540 | 0.089 | 0.101 | 0.2 |
+| Tokyo Midnight, 960×540 | 0.109 | 0.129 | 0.2 |
+| Arctic Pulse, 960×540 | 0.213 | 0.261 | 0.4 |
+| Solar Flare, 960×540 | 0.072 | 0.091 | 0.2 |
+| Synthwave, 960×540 | 0.058 | 0.067 | 0.1 |
+| Obsidian, 960×540 | 0.132 | 0.101 | 0.2 |
+| Neon idle aurora, 1000×560 | 7.768 | 2.684 | 2.9 |
+
+## 2026-12-15 · Doorbell: live audio
+
+The doorbell player now plays the C31's audio. The DevSwarm C31 bridge muxes the camera's Opus audio as AAC-LC into the fragmented MP4 that the gateway already proxies; the gateway is unchanged.
+
+- **MSE type.** `fmp4-mse.ts` builds the SourceBuffer type from every track in the init segment (`avc1…, mp4a.40.N`, or `opus`). A video-only type makes Chromium reject an init segment that carries audio, so this change is required before any audio reaches the feed. Video-only feeds get the same type as before.
+- **Sound.** The doorbell `<video>` no longer starts muted. Playback starts with sound and falls back to muted only when the browser refuses audible autoplay; the controls can unmute.
+- **Tests.** `test/fmp4-mse.test.ts` adds an audio-and-video init segment from the bridge's muxer, esds parsing, a cut-short esds, Opus, and the sound fallback; dashboard 47/47, `vue-tsc` and `vite build` clean. In Chromium MSE the new type plays the bridge's output with audio, and the old type fails to append it.
+
+Not yet verified: the full camera → bridge → gateway → dashboard path, and webOS (AAC-LC in the TV's MSE, autoplay with sound in the packaged app).
+
+
+## 2026-12-15 · IPTV guide matching and programme details
+
+Implemented in the gateway, importer and dashboard; uncommitted on `feat/iptv-guide-enrichment`. Design: [ADR 0010](docs/adr/0010-iptv-guide-matching-and-details.md). Next step, proposed only: [ADR 0011](docs/adr/0011-iptv-custom-guide.md) custom guide for iptv-org IDs.
+
+- **Matching.** Exact, case-insensitive, feed-suffix and display-name fallbacks, unambiguous only, never across countries. Feed and name matches are labelled approximate in the guide. On the operator's files, channels with listings went from 410 to 664 of 2,935.
+- **Details.** Sub-title and episode in the guide rows; the Now cell opens a 24-hour schedule with descriptions and categories from `GET /api/v1/iptv/schedule/{id}`.
+- **Limits.** The programme limit counts only kept programmes. Descriptions are dropped before a snapshot is refused for size.
+- **Parity.** The PowerShell importer applies the same rules; a test and a run on the real files give identical output.
+- **Evidence.** Gateway 138/138, dashboard 51/51, typecheck and build clean, eleven mutation checks caught, desktop Chromium check. Not verified on webOS. Independent review: rejected, fixed, then accepted with nits; the nits (two quadratic scans) are fixed and tested, but that last fix was not re-reviewed.
+## 2026-12-14 · Doorbell: live start fails closed
+
+The gateway now waits for the bridge to confirm `device.start_livestream` before reporting LIVE. A refused or unanswered start returns `502 eufy_livestream_failed` and leaves the state asleep. Previously the gateway reported LIVE with no video. Tests: `test/doorbell-eufy-start.test.mjs` (3), and the existing Eufy suites were updated to acknowledge the start; gateway 119/119. A mutation that removes the success check fails two tests.
+
+Open on the live bridge: the Eufy login or station connection (push-token and station timeouts in the bridge log), and go2rtc's producer URL, which points at the Docker host `eufy-security-ws`.
+
+## 2026-12-14 · Phase 3 · IPTV providers, refresh and logos
+
+Implemented in the gateway and dashboard. Not verified on the packaged TV app, and not yet independently reviewed. Design: [ADR 0009](docs/adr/0009-iptv-providers-refresh-logos.md). Operator guide: [IPTV](docs/iptv.md).
+
+- **Store.** Private provider folder (`NEXUS_IPTV_DIR`) with an index, a snapshot and a source file per provider. No read endpoint returns a source address. The legacy single file still loads, and its channel IDs are unchanged.
+- **Refresh.** M3U and XMLTV are fetched under the relay's public-address, port and redirect rules, with size limits and atomic replacement. A failed refresh keeps the previous listings and stores only an error code. The scheduler runs every 10 minutes and can be turned off with `NEXUS_IPTV_REFRESH=off`.
+- **Playback switch.** Turning playback off removes HLS links at read time, so it takes effect before the next refresh.
+- **Logos.** `/api/v1/iptv/logo/<channelId>` checks the image signature, caps size at 512 KiB, and caches for six hours. The dashboard loads logos with its auth headers, so no token appears in an image URL. This replaces the query-token design in ADR 0009.
+- **Routes.** Provider list, create, update, delete and refresh under `/api/v1/iptv/providers`. Access uses the paired token with LAN auth on, or loopback plus `X-Nexus-Playback: 1` otherwise.
+- **Dashboard.** Settings → IPTV providers has add, refresh, enable, playback and two-step delete. The guide shows logos.
+
+Checks, run on 2026-12-14 against the working tree (not committed):
+
+- Gateway `node --test test/*.test.mjs`: 116/116 pass. New suites cover the provider store and merged guide, refresh and parser, and provider and logo routes.
+- Mutation checks, each restored afterwards: logo sniffing removed (1 failure), local UI gate bypassed (2 failures), playback eligibility widened (1 failure), playback-off read-time filter removed (1 failure).
+- Dashboard `npm test`: 39/39 pass. `vue-tsc --noEmit` is clean. `vite build` succeeds.
+
+Bugs the tests found and that were fixed: the source file was written before its folder existed; HLS-only playlists were reported with the wrong code; a provider without a source reported a fetch failure instead of no source; and turning playback off did not stop HLS links until the next refresh.
+
+Not yet done: physical webOS playback of provider channels, the device check for logo images, and independent review of ADR 0009. Commit and push await approval.
 
 ## 2026-12-14 · IPTV phase 2 playback
 

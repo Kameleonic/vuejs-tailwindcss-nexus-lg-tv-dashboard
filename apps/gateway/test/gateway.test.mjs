@@ -356,7 +356,11 @@ describe('D3 Eufy WebSocket doorbell provider', () => {
         listeners.get(type).push(fn);
       },
       send(data) {
-        sent.push(JSON.parse(data));
+        const message = JSON.parse(data);
+        sent.push(message);
+        if (message.command === 'device.start_livestream') {
+          queueMicrotask(() => fakeWs.emit('message', { data: JSON.stringify({ type: 'result', success: true, messageId: message.messageId, result: {} }) }));
+        }
       },
       close() {
         this.readyState = 3;
@@ -707,14 +711,18 @@ describe('persistent paired TV device hash store', () => {
 
 function fakeEufyWebSocket(sent = []) {
   const listeners = new Map();
-  return {
+  const socket = {
     readyState: 1,
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
     },
     send(data) {
-      sent.push(JSON.parse(data));
+      const message = JSON.parse(data);
+      sent.push(message);
+      if (message.command === 'device.start_livestream') {
+        queueMicrotask(() => socket.emit('message', { data: JSON.stringify({ type: 'result', success: true, messageId: message.messageId, result: {} }) }));
+      }
     },
     close() {
       this.readyState = 3;
@@ -723,6 +731,7 @@ function fakeEufyWebSocket(sent = []) {
       for (const fn of listeners.get(type) ?? []) fn(payload);
     },
   };
+  return socket;
 }
 
 async function claimTestToken(url) {

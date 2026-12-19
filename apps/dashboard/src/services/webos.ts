@@ -23,10 +23,55 @@ export interface WebOsServiceBridge {
   ): void
 }
 
+/** The Luna bridge built into every webOS web app; webOSTV.js wraps it as webOS.service. */
+export interface PalmServiceBridgeLike {
+  onservicecallback: ((message: string) => void) | null
+  call(uri: string, payload: string): void
+  cancel?(): void
+}
+
 export interface WebOsWindowLike {
   webOS?: {
     service?: WebOsServiceBridge
   }
+  PalmServiceBridge?: new () => PalmServiceBridgeLike
+}
+
+// A bridge must stay referenced until its reply arrives, or it can be collected and the call dropped.
+const pendingBridges = new Set<PalmServiceBridgeLike>()
+
+function bridgeService(Bridge: new () => PalmServiceBridgeLike): WebOsServiceBridge {
+  return {
+    request(uri, { parameters, onSuccess, onFailure }) {
+      const bridge = new Bridge()
+      pendingBridges.add(bridge)
+      bridge.onservicecallback = (message) => {
+        pendingBridges.delete(bridge)
+        let reply: { returnValue?: boolean; errorText?: string; errorCode?: number } = {}
+        try {
+          reply = JSON.parse(message)
+        } catch {
+          reply = { returnValue: false, errorText: 'Unreadable reply from the TV.' }
+        }
+        if (reply.returnValue === false || reply.errorCode !== undefined) onFailure?.(reply)
+        else onSuccess?.(reply)
+      }
+      try {
+        bridge.call(uri, JSON.stringify(parameters ?? {}))
+      } catch (error) {
+        pendingBridges.delete(bridge)
+        throw error
+      }
+    },
+  }
+}
+
+/** webOS.service when webOSTV.js is loaded, otherwise the built-in PalmServiceBridge, otherwise null. */
+export function webOsService(win: WebOsWindowLike | undefined = globalThis.window as WebOsWindowLike | undefined): WebOsServiceBridge | null {
+  const service = win?.webOS?.service
+  if (service && typeof service.request === 'function') return service
+  if (typeof win?.PalmServiceBridge === 'function') return bridgeService(win.PalmServiceBridge)
+  return null
 }
 
 export const WEBOS_APP_IDS = Object.freeze({
@@ -60,7 +105,7 @@ export const WEBOS_INPUTS: readonly WebOsLaunchTarget[] = Object.freeze([
 ])
 
 export function isWebOsRuntime(win: WebOsWindowLike | undefined = globalThis.window as WebOsWindowLike | undefined): boolean {
-  return typeof win?.webOS?.service?.request === 'function'
+  return webOsService(win) !== null
 }
 
 export function launchWebOsApp(
@@ -68,8 +113,8 @@ export function launchWebOsApp(
   params?: Record<string, unknown>,
   win: WebOsWindowLike | undefined = globalThis.window as WebOsWindowLike | undefined,
 ): Promise<WebOsLaunchResult> {
-  const service = win?.webOS?.service
-  if (!service || typeof service.request !== 'function') {
+  const service = webOsService(win)
+  if (!service) {
     return Promise.resolve({
       ok: false,
       simulated: true,

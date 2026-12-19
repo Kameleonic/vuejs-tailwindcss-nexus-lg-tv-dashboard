@@ -38,8 +38,11 @@ const RULES = new Map([
   ['EXT-X-START', [['TIME-OFFSET', 'PRECISE'], null]],
 ]);
 
-function unavailable() {
-  return new Error('IPTV media unavailable');
+// reason is a fixed code for the gateway log. It never contains a URL.
+function unavailable(reason = 'relay') {
+  const error = new Error('IPTV media unavailable');
+  error.reason = reason;
+  return error;
 }
 
 function publicUpstreamUrl(value, base) {
@@ -229,7 +232,33 @@ function mediaType(body) {
   if (isTransportStream(body)) return 'video/mp2t';
   if (isFragmentedMp4(body)) return 'video/mp4';
   if (isAdts(body)) return 'audio/aac';
-  throw unavailable();
+  if (isWebVtt(body)) return 'text/vtt; charset=utf-8';
+  throw unavailable(unrecognisedReason(body));
+}
+
+// WebVTT subtitle segments: optional UTF-8 byte-order mark, then "WEBVTT" followed by a space, tab or line break.
+function isWebVtt(body) {
+  const start = body.length >= 3 && body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf ? 3 : 0;
+  if (body.length - start < 6 || body.toString('latin1', start, start + 6) !== 'WEBVTT') return false;
+  const next = body[start + 6];
+  return next === undefined || next === 0x20 || next === 0x09 || next === 0x0a || next === 0x0d;
+}
+
+// Names the first check a rejected segment failed. Fixed codes only, so nothing from the body is logged.
+function unrecognisedReason(body) {
+  if (body.length === 0) return 'empty';
+  if (body[0] === 0x47) {
+    if (body.length % 188 !== 0) return 'ts_length';
+    for (let index = 0; index < body.length; index += 188) {
+      if (body[index] !== 0x47) return 'ts_sync';
+      if ((body[index + 3] & 0xc0) !== 0) return 'ts_scrambled';
+      if ((body[index + 3] & 0x30) === 0) return 'ts_flags';
+    }
+    return 'ts_other';
+  }
+  if (body.length >= 3 && body.toString('ascii', 0, 3) === 'ID3') return 'id3_prefix';
+  if (body.length >= 8 && /^(?:ftyp|styp|moov|moof)$/.test(body.toString('latin1', 4, 8))) return 'mp4_unparsed';
+  return 'unknown_container';
 }
 
 function requestRange(value) {
@@ -329,7 +358,9 @@ export function createIptvRelay(fetchMedia) {
       const response = await fetchMedia(url, { signal, range: range?.header });
       signal?.throwIfAborted();
       const { body, status } = response;
-      if (!Buffer.isBuffer(body) || body.length > MAX_MEDIA || ![200, 206].includes(status)) throw unavailable();
+      if (!Buffer.isBuffer(body)) throw unavailable('no_body');
+      if (body.length > MAX_MEDIA) throw unavailable('too_large');
+      if (![200, 206].includes(status)) throw unavailable('upstream_' + status);
       const base = publicUpstreamUrl(response.url);
       if (kind === 'manifest') {
         if (status !== 200) throw unavailable();
@@ -347,8 +378,8 @@ export function createIptvRelay(fetchMedia) {
       const contentType = mediaType(body);
       const contentRange = status === 206 ? responseRange(response.contentRange, range, body.length) : undefined;
       return { body, status, contentType, ...(contentRange ? { contentRange } : {}) };
-    } catch {
-      throw unavailable();
+    } catch (error) {
+      throw unavailable(error?.reason ?? 'relay');
     }
   }
 

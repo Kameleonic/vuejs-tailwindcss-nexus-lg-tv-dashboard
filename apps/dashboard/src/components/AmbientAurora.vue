@@ -9,11 +9,34 @@ const height = 560
 let context: CanvasRenderingContext2D | null = null
 let frame = 0
 let lastDraw = 0
+let lastTick = 0
+let elapsed = 0
+const strands: Array<HTMLCanvasElement | undefined> = []
+
+function strandSprite(secondary: boolean) {
+  const index = secondary ? 1 : 0
+  if (strands[index]) return strands[index]!
+  const sprite = document.createElement('canvas')
+  sprite.width = 4
+  sprite.height = 128
+  const painter = sprite.getContext('2d')!
+  const color = secondary ? '245,60,211' : '54,255,222'
+  const core = secondary ? '255,180,239' : '160,255,239'
+  const gradient = painter.createLinearGradient(0, 0, 0, 128)
+  gradient.addColorStop(0, `rgba(${color},0)`)
+  gradient.addColorStop(0.42, `rgba(${color},0.11)`)
+  gradient.addColorStop(0.85, `rgba(${color},0.36)`)
+  gradient.addColorStop(0.92, `rgba(${core},0.24)`)
+  gradient.addColorStop(1, `rgba(${color},0)`)
+  painter.fillStyle = gradient
+  painter.fillRect(0, 0, 4, 128)
+  strands[index] = sprite
+  return sprite
+}
 
 function curtain(context: CanvasRenderingContext2D, elapsed: number, secondary: boolean) {
   const time = elapsed * (secondary ? -0.36 : 0.44)
-  const color = secondary ? '245,60,211' : '54,255,222'
-  const core = secondary ? '255,180,239' : '160,255,239'
+  const sprite = strandSprite(secondary)
   const columns = 175
 
   for (let index = 0; index < columns; index++) {
@@ -28,15 +51,10 @@ function curtain(context: CanvasRenderingContext2D, elapsed: number, secondary: 
     const length = 35 + 116 * (0.55 + 0.36 * Math.sin(fold * 1.8) + strand * 0.18)
     const strength = Math.pow(Math.sin(Math.PI * position), 0.72)
       * (0.72 + 0.23 * Math.sin(fold * 2.4) + strand * 0.17)
-    const gradient = context.createLinearGradient(x, foot - length, x, foot + 12)
-    gradient.addColorStop(0, `rgba(${color},0)`)
-    gradient.addColorStop(0.42, `rgba(${color},${strength * 0.11})`)
-    gradient.addColorStop(0.85, `rgba(${color},${strength * 0.36})`)
-    gradient.addColorStop(0.92, `rgba(${core},${strength * 0.24})`)
-    gradient.addColorStop(1, `rgba(${color},0)`)
-    context.fillStyle = gradient
-    context.fillRect(x, foot - length, 5 + strength * 5, length + 12)
+    context.globalAlpha = Math.max(0, Math.min(1, strength))
+    context.drawImage(sprite, x, foot - length, 5 + strength * 5, length + 12)
   }
+  context.globalAlpha = 1
 }
 
 function draw(time: number) {
@@ -89,9 +107,14 @@ function reflect(context: CanvasRenderingContext2D, surface: HTMLCanvasElement, 
 }
 
 function tick(time: number) {
-  if (time - lastDraw >= 33) {
-    draw(time / 1000)
-    lastDraw = time
+  if (!lastTick) lastTick = lastDraw = time
+  elapsed += Math.min(100, time - lastTick) / 1000
+  lastTick = time
+  const interval = 1000 / 30
+  const steps = Math.floor((time - lastDraw + 0.5) / interval)
+  if (steps > 0) {
+    draw(elapsed)
+    lastDraw += steps * interval
   }
   frame = requestAnimationFrame(tick)
 }
@@ -99,6 +122,7 @@ function tick(time: number) {
 function updateMotion() {
   cancelAnimationFrame(frame)
   frame = 0
+  lastDraw = lastTick = 0
   if (document.hidden) return
   if (motion.matches || !appearance.motion || !appearance.living) draw(0)
   else frame = requestAnimationFrame(tick)

@@ -4,11 +4,15 @@ import HomeIcon from '../components/HomeIcon.vue'
 import HomeSupportIcon from '../components/HomeSupportIcon.vue'
 import IptvPlayer from '../components/IptvPlayer.vue'
 import ScreenHeader from '../components/ScreenHeader.vue'
-import { categories, useIptv } from '../composables/useIptv'
+import { type Channel, categories, programmeLine, useIptv } from '../composables/useIptv'
+import { useIptvSchedule } from '../composables/useIptvSchedule'
+import { useChannelLogos } from '../composables/useChannelLogos'
 import './iptv-guide.css'
 
 const { channels, groups, busy, error, refresh, isFavourite, toggleFavourite, favouriteError } = useIptv()
-const rowsPerPage = 6
+const rowsPerPage = ref(6)
+const rowsList = ref<HTMLElement>()
+let rowsObserver: ResizeObserver | undefined
 const guide = ref<HTMLElement>()
 const categoryButton = ref<HTMLButtonElement>()
 const categoryPanel = ref<HTMLElement>()
@@ -24,6 +28,10 @@ const page = ref(0)
 const selectedId = ref<string>()
 const selectedChannel = computed(() => channels.value.find(({ id, playable }) => id === selectedId.value && playable === true))
 const clock = ref(Date.now())
+const detailsPanel = ref<HTMLElement>()
+const detailsId = ref<string>()
+const detailsChannel = computed(() => channels.value.find(({ id, hasGuide }) => id === detailsId.value && hasGuide))
+const { schedule, busy: scheduleBusy, error: scheduleError, load: loadSchedule, clear: clearSchedule } = useIptvSchedule()
 let clockTimer: ReturnType<typeof setInterval> | undefined
 
 const matchingGroups = computed(() => {
@@ -40,8 +48,23 @@ const filtered = computed(() => {
     (!term || channel.name.toLocaleLowerCase().includes(term)),
   )
 })
-const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / rowsPerPage)))
-const pageRows = computed(() => filtered.value.slice(page.value * rowsPerPage, (page.value + 1) * rowsPerPage))
+const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / rowsPerPage.value)))
+const pageRows = computed(() => filtered.value.slice(page.value * rowsPerPage.value, (page.value + 1) * rowsPerPage.value))
+
+// Fit as many rows as the table has room for, so a page never needs scrolling.
+// Rows stay readable: about 62 px each at 1080p, 54 px while a preview is playing.
+function fitRows() {
+  const height = rowsList.value?.clientHeight ?? 0
+  if (!height) return
+  const minimum = window.innerHeight * (selectedChannel.value ? 0.05 : 0.057)
+  rowsPerPage.value = Math.min(14, Math.max(3, Math.floor(height / Math.max(40, minimum))))
+}
+watch(rowsList, (element, previous) => {
+  if (previous) rowsObserver?.unobserve(previous)
+  if (element) { rowsObserver?.observe(element); fitRows() }
+})
+// Keep the first channel on screen in view when the page size changes.
+watch(rowsPerPage, (size, previous) => { page.value = Math.floor(page.value * previous / size) })
 
 watch([search, category, favouritesOnly, schedulesOnly, playableOnly], () => { page.value = 0 })
 watch(pages, (count) => { page.value = Math.min(page.value, count - 1) })
@@ -53,6 +76,10 @@ watch(channels, async () => {
   const active = document.activeElement
   const hadFocus = !!active && guide.value?.contains(active)
   if (!selectedChannel.value) selectedId.value = undefined
+  if (detailsId.value && !detailsChannel.value) {
+    detailsId.value = undefined
+    clearSchedule()
+  }
   if (category.value !== null && !groups.value.includes(category.value)) category.value = null
   await nextTick()
   if (hadFocus && document.activeElement === document.body) {
@@ -62,6 +89,11 @@ watch(channels, async () => {
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
 const programmeTime = (value: number) => Math.abs(value) <= 8.64e15 ? timeFormat.format(value) : '—'
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+const programmeDay = (value: number) => new Date(value).toDateString() === new Date(clock.value).toDateString()
+  ? '' : dayFormat.format(value)
+const onAir = (start: number, end: number) => start <= clock.value && clock.value < end
+const detailsLabel = (channel: Channel) => `${channel.name} programme details`
 
 function progress(start: number, end: number) {
   if (end <= start || clock.value < start || clock.value > end) return undefined
@@ -98,6 +130,37 @@ function handleCategoryBack(event: KeyboardEvent) {
   event.preventDefault()
   event.stopPropagation()
   void closeCategories()
+}
+
+async function openDetails(id: string) {
+  detailsId.value = id
+  void loadSchedule(id)
+  await nextTick()
+  detailsPanel.value?.querySelector<HTMLElement>('.guide-control')?.focus()
+}
+
+async function closeDetails() {
+  const previous = detailsId.value
+  detailsId.value = undefined
+  clearSchedule()
+  await nextTick()
+  const opener = Array.from(guide.value?.querySelectorAll<HTMLElement>('[data-details-id]') ?? [])
+    .find((element) => element.dataset.detailsId === previous)
+  ;(opener ?? categoryButton.value)?.focus()
+}
+
+// Retry unmounts its own button while loading, so focus moves to Back first and the panel keeps Back handling.
+function retryDetails(id: string) {
+  detailsPanel.value?.querySelector<HTMLElement>('.guide-control')?.focus()
+  void loadSchedule(id)
+}
+
+function handleDetailsBack(event: KeyboardEvent) {
+  const back = ['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461
+  if (event.defaultPrevented || !back) return
+  event.preventDefault()
+  event.stopPropagation()
+  void closeDetails()
 }
 
 function handleSearchKey(event: KeyboardEvent, inCategories = false) {
@@ -147,10 +210,19 @@ async function closePreview() {
 }
 
 onMounted(() => {
+  if (typeof ResizeObserver === 'function') rowsObserver = new ResizeObserver(fitRows)
+  if (rowsList.value) { rowsObserver?.observe(rowsList.value); fitRows() }
   clockTimer = setInterval(() => { clock.value = Date.now() }, 15_000)
   guide.value?.querySelector<HTMLElement>('#iptv-guide-title')?.focus({ preventScroll: true })
 })
-onBeforeUnmount(() => clearInterval(clockTimer))
+onBeforeUnmount(() => {
+  clearInterval(clockTimer)
+  rowsObserver?.disconnect()
+})
+const { urls: logoUrls, load: loadLogo } = useChannelLogos()
+watch(pageRows, (rows) => {
+  for (const channel of rows) if (channel.logo) void loadLogo(channel.id)
+}, { immediate: true })
 </script>
 
 <template>
@@ -166,7 +238,38 @@ onBeforeUnmount(() => clearInterval(clockTimer))
 
     <IptvPlayer v-if="selectedChannel" :channel="selectedChannel" @close="closePreview" />
 
-    <section v-if="choosingCategory" ref="categoryPanel" class="guide-picker" aria-labelledby="guide-picker-title" @keydown="handleCategoryBack">
+    <section v-if="detailsChannel" ref="detailsPanel" class="guide-details" aria-labelledby="guide-details-title" @keydown="handleDetailsBack">
+      <div class="guide-picker-heading">
+        <h2 id="guide-details-title">{{ detailsChannel.name }}</h2>
+        <button type="button" class="guide-control" data-spatial-focus @click="closeDetails">Back to guide</button>
+      </div>
+      <p v-if="schedule?.guideMatch" class="guide-details-note">
+        Listings from {{ schedule.guideName || 'a related channel' }}. Times may differ on this channel.
+      </p>
+      <p v-if="scheduleBusy" class="guide-details-status" role="status">Loading programme details…</p>
+      <p v-else-if="scheduleError" class="guide-details-status" role="status">
+        {{ scheduleError }}
+        <button type="button" class="guide-control" data-spatial-focus @click="retryDetails(detailsChannel.id)">Retry</button>
+      </p>
+      <p v-else-if="schedule && !schedule.programmes.length" class="guide-details-status" role="status">
+        No programmes are listed for the next 24 hours.
+      </p>
+      <ol v-else-if="schedule" class="guide-schedule" aria-label="Schedule for the next 24 hours">
+        <li v-for="item in schedule.programmes" :key="`${item.start}:${item.title}`" tabindex="0" data-spatial-focus
+          :aria-current="onAir(item.start, item.end) ? 'true' : undefined">
+          <p class="guide-schedule-time">
+            <strong>{{ programmeDay(item.start) }} {{ programmeTime(item.start) }}–{{ programmeTime(item.end) }}</strong>
+            <span v-if="onAir(item.start, item.end)" class="guide-schedule-live">On now</span>
+          </p>
+          <h3>{{ item.title }}</h3>
+          <p v-if="programmeLine(item)" class="guide-schedule-line">{{ programmeLine(item) }}</p>
+          <p v-if="item.categories?.length" class="guide-schedule-tags">{{ item.categories.join(' · ') }}</p>
+          <p v-if="item.desc" class="guide-schedule-desc">{{ item.desc }}</p>
+        </li>
+      </ol>
+    </section>
+
+    <section v-else-if="choosingCategory" ref="categoryPanel" class="guide-picker" aria-labelledby="guide-picker-title" @keydown="handleCategoryBack">
       <div class="guide-picker-heading">
         <h2 id="guide-picker-title">Channel categories</h2>
         <button type="button" class="guide-control" data-spatial-focus @click="closeCategories">Back to guide</button>
@@ -209,7 +312,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
 
       <div v-if="pageRows.length" class="guide-table">
         <div class="guide-table-head" aria-hidden="true"><span>Channel</span><span>Now</span><span>Next</span></div>
-        <ul class="guide-rows">
+        <ul ref="rowsList" class="guide-rows" :style="{ '--guide-page-rows': rowsPerPage }">
           <li v-for="(channel, index) in pageRows" :key="channel.id" class="guide-row">
             <div class="guide-channel">
               <button type="button" class="guide-favourite" data-spatial-focus :aria-pressed="isFavourite(channel.id)"
@@ -220,28 +323,35 @@ onBeforeUnmount(() => clearInterval(clockTimer))
                 :aria-label="channel.playable ? `Preview ${channel.name}` : `${channel.name}, preview unavailable`"
                 :aria-disabled="!channel.playable" :aria-current="selectedId === channel.id ? 'true' : undefined"
                 @click="openPreview(channel.id)">
-                <HomeIcon :name="channel.playable ? 'play' : 'tv'" />
+                <img v-if="logoUrls[channel.id]" class="guide-logo" :src="logoUrls[channel.id]" alt="" />
+                <HomeIcon v-else :name="channel.playable ? 'play' : 'tv'" />
                 <span class="guide-channel-copy">
                   <strong>{{ channel.name }}</strong>
-                  <small>{{ !channel.playable ? 'Preview unavailable · ' : '' }}{{ categories(channel.group).join(' · ') }}</small>
+                  <small>{{ !channel.playable ? 'Preview unavailable · ' : '' }}{{ categories(channel.group).join(' · ') }}{{
+                    channel.guideMatch ? ` · ≈ ${channel.guideName || 'shared'} listings` : '' }}</small>
                 </span>
               </button>
             </div>
-            <div class="guide-programme">
+            <component :is="channel.hasGuide ? 'button' : 'div'" class="guide-programme"
+              v-bind="channel.hasGuide ? { type: 'button', 'data-spatial-focus': '', 'data-details-id': channel.id, title: detailsLabel(channel) } : {}"
+              @click="channel.hasGuide && openDetails(channel.id)">
               <span class="sr-only">Now</span>
               <template v-if="channel.now">
                 <strong>{{ channel.now.title }}</strong>
-                <small>{{ programmeTime(channel.now.start) }}–{{ programmeTime(channel.now.end) }}</small>
+                <small>{{ programmeTime(channel.now.start) }}–{{ programmeTime(channel.now.end) }}{{
+                  programmeLine(channel.now) ? ` · ${programmeLine(channel.now)}` : '' }}</small>
                 <progress v-if="progress(channel.now.start, channel.now.end) !== undefined"
                   :aria-label="`${channel.now.title} on-air progress`" :value="progress(channel.now.start, channel.now.end)" max="100" />
               </template>
               <small v-else>{{ channel.hasGuide ? 'No programme listed' : 'Guide unavailable' }}</small>
-            </div>
+              <span v-if="channel.hasGuide" class="sr-only">, open {{ detailsLabel(channel) }}</span>
+            </component>
             <div class="guide-programme">
               <span class="sr-only">Next</span>
               <template v-if="channel.next">
                 <strong>{{ channel.next.title }}</strong>
-                <small>{{ programmeTime(channel.next.start) }}–{{ programmeTime(channel.next.end) }}</small>
+                <small>{{ programmeTime(channel.next.start) }}–{{ programmeTime(channel.next.end) }}{{
+                  programmeLine(channel.next) ? ` · ${programmeLine(channel.next)}` : '' }}</small>
               </template>
               <small v-else>{{ channel.hasGuide ? 'No programme listed' : 'Guide unavailable' }}</small>
             </div>

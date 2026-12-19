@@ -96,14 +96,18 @@ describe('public media fetch network boundaries', () => {
     assert.equal(requests.length, 0);
   });
 
-  it('refuses open-ended and suffix byte ranges before any request', async (t) => {
+  it('forwards open-ended and suffix ranges upstream and refuses malformed ones before any request', async (t) => {
     installDns(t, { 'media.example.test': [PUBLIC_A] });
-    const requests = installTransport(t, () => ({ status: 200, headers: {}, body: 'ok' }));
+    const requests = installTransport(t, () => ({ status: 206, headers: {}, body: 'ok' }));
 
-    for (const range of ['bytes=10-', 'bytes=-500']) {
+    await fetchPublicMedia('https://media.example.test/a.ts', { range: 'bytes=10-' });
+    await fetchPublicMedia('https://media.example.test/a.ts', { range: 'bytes=-500' });
+    assert.deepEqual(requests.map((request) => request.headers.Range), ['bytes=10-', 'bytes=-500']);
+
+    for (const range of ['bytes=-0', 'bytes=10-9']) {
       await assert.rejects(fetchPublicMedia('https://media.example.test/a.ts', { range }), { message: GENERIC });
     }
-    assert.equal(requests.length, 0);
+    assert.equal(requests.length, 2, 'malformed ranges open no socket');
   });
 
   it('refuses an https to http downgrade on redirect', async (t) => {

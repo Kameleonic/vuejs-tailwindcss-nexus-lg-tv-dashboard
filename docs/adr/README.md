@@ -13,4 +13,8 @@ ADRs record accepted, significant architecture choices and their context. Propos
 - [0006: Independent Gaming and PC Desktop preferences](0006-pc-preferences.md)
 - [0007: Local IPTV metadata import](0007-iptv-guide.md)
 - [0008: Opt-in IPTV playback](0008-iptv-playback.md)
-
+- [0009: IPTV providers, scheduled refresh and logos](0009-iptv-providers-refresh-logos.md) — implemented on 2026-12-14, not independently reviewed
+- [0010: IPTV guide matching and programme details](0010-iptv-guide-matching-and-details.md) — implemented on 2026-12-15, uncommitted
+- [0011: Custom guide for iptv-org channel IDs](0011-iptv-custom-guide.md) — proposed
+- [0012: Layered wallpaper motion](0012-layered-ambience.md) — implemented locally on 2026-12-16
+- [0013: Launch PC games from Nexus through Moonlight TV](0013-pc-game-launch.md) — implemented in source on 2026-12-18, no device test

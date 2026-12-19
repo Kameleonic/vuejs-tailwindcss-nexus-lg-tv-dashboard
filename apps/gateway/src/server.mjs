@@ -2,6 +2,8 @@ import http from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createIptvService } from './iptv.mjs';
+import { createProviderStore } from './iptv-store.mjs';
+import { startRefreshScheduler } from './iptv-refresh.mjs';
 import { createPairingAuth } from './auth.mjs';
 import {
   GATEWAY_HOST,
@@ -12,6 +14,7 @@ import {
 } from './config.mjs';
 import { createDoorbellController } from './doorbell.mjs';
 import { createEventHistory } from './event-history.mjs';
+import { createGamingService } from './gaming.mjs';
 import { redactForLog, sendError } from './http-response.mjs';
 import { createMediaLibrary } from './library.mjs';
 import { createMissionMetrics } from './mission-metrics.mjs';
@@ -46,6 +49,10 @@ export function createGatewayServer(options = {}) {
     maxStreamSeconds: options.maxStreamSeconds ?? doorbellConfig.maxStreamSeconds,
     wakeDelayMs: options.wakeDelayMs,
     createWebSocket: options.createWebSocket,
+    eufyCommandTimeoutMs: options.eufyCommandTimeoutMs,
+  });
+  const iptvStore = createProviderStore({
+    dir: env.NEXUS_IPTV_DIR?.trim() || join(homedir(), '.nexus-tv', 'iptv'),
   });
   const library = createMediaLibrary({ mediaRoot: env.NEXUS_MEDIA_ROOT });
   const weather = createWeatherService({ env, fetchImpl: options.fetchImpl, timeoutMs: 5000 });
@@ -60,7 +67,13 @@ export function createGatewayServer(options = {}) {
     auth,
     weather,
     missionMetrics,
-    iptv: createIptvService(env.NEXUS_IPTV_FILE?.trim() || join(homedir(), '.nexus-tv', 'iptv.json')),
+    iptv: createIptvService({
+      legacyFile: env.NEXUS_IPTV_FILE?.trim() || join(homedir(), '.nexus-tv', 'iptv.json'),
+      store: iptvStore,
+    }),
+    iptvStore,
+    gaming: options.gaming ?? createGamingService({ env, fetchImpl: options.fetchImpl }),
+    logoFetchImpl: options.logoFetchImpl,
     isLoopbackCheck: options.isLoopbackCheck,
   });
 
@@ -75,7 +88,15 @@ export function createGatewayServer(options = {}) {
     });
   });
 
-  server.on('close', () => doorbell.dispose());
+  // Scheduled provider refresh. The timer is unref'd so it never keeps a test or CLI process alive.
+  const stopIptvRefresh = options.iptvRefresh === false || env.NEXUS_IPTV_REFRESH === 'off'
+    ? () => {}
+    : startRefreshScheduler({ store: iptvStore, log: (message) => console.info(message) });
+
+  server.on('close', () => {
+    stopIptvRefresh();
+    doorbell.dispose();
+  });
   return server;
 }
 

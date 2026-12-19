@@ -8,17 +8,54 @@ import { HEALTH_BODY } from './mock-status.mjs';
 import { normalizeWeatherTown } from './weather.mjs';
 import { createIptvRelay } from './iptv-relay.mjs';
 import { fetchPublicMedia } from './iptv-fetch.mjs';
+import { createLogoHandler } from './iptv-logo.mjs';
+import { refreshProvider } from './iptv-refresh.mjs';
+import { isProviderId } from './iptv-store.mjs';
 
 const PLACEHOLDER_BASE = 'http://127.0.0.1';
 const MAX_JSON_BODY_BYTES = 8192;
 const IPTV_MEDIA = /^\/api\/v1\/iptv\/media\/(?:([a-f0-9]{16,64})\.m3u8|([a-f0-9]{32}))$/i;
+const IPTV_LOGO = /^\/api\/v1\/iptv\/logo\/([a-f0-9]{32})$/i;
+const IPTV_SCHEDULE = /^\/api\/v1\/iptv\/schedule\/([a-f0-9]{16,64})$/i;
+const IPTV_PROVIDERS = /^\/api\/v1\/iptv\/providers(?:\/([a-f0-9]{8})(?:\/(refresh))?)?$/i;
 
-function createMediaHandler(iptv) {
-  let relay = createIptvRelay(fetchPublicMedia);
+// Logs each kind of media failure once when it first appears, then a count of repeats per interval,
+// so an outage cannot flood the log. Keys are fixed strings: no URL, token or channel ID.
+export function createMediaFailureLog({ intervalMs = 10_000, log = console.warn } = {}) {
+  const repeats = new Map();
+  let timer = null;
+  function flush() {
+    timer = null;
+    for (const [key, count] of repeats) {
+      if (count > 0) log(`Nexus IPTV media ${key}: ${count} more in the last ${intervalMs / 1000}s.`);
+    }
+    repeats.clear();
+  }
+  return function record(key) {
+    if (!repeats.has(key)) {
+      log(`Nexus IPTV media ${key}.`);
+      repeats.set(key, 0);
+    } else {
+      repeats.set(key, repeats.get(key) + 1);
+    }
+    if (!timer) {
+      timer = setTimeout(flush, intervalMs);
+      timer.unref?.();
+    }
+  };
+}
+
+// fetchMedia, maxActive and logFailure are injectable for tests. Busy answers 503 with Retry-After,
+// because players such as hls.js retry 5xx but treat 4xx as final.
+export function createMediaHandler(iptv, { fetchMedia = fetchPublicMedia, maxActive = 8, logFailure = createMediaFailureLog() } = {}) {
+  let relay = createIptvRelay(fetchMedia);
   let revision;
   let active = 0;
   return async function handleMedia(match, req, res, headers) {
-    if (active >= 8) return sendError(res, 429, 'busy', 'Too many media requests.', headers);
+    if (active >= maxActive) {
+      logFailure(`busy (${maxActive} requests in flight), returning 503`);
+      return sendError(res, 503, 'busy', 'Too many media requests.', { ...headers, 'Retry-After': '1' });
+    }
     active++;
     const controller = new AbortController();
     res.once('close', () => controller.abort());
@@ -26,7 +63,7 @@ function createMediaHandler(iptv) {
     try {
       const current = await iptv.revision();
       if (current !== revision) {
-        relay = createIptvRelay(fetchPublicMedia);
+        relay = createIptvRelay(fetchMedia);
         revision = current;
       }
       const url = match[1] && await iptv.source(match[1]);
@@ -40,8 +77,11 @@ function createMediaHandler(iptv) {
         ...(media.contentRange ? { 'Content-Range': media.contentRange } : {}),
       });
       res.end(media.body);
-    } catch {
-      if (!signal.aborted) sendError(res, 502, 'iptv_media_failed', 'Stream unavailable or unsupported.', headers);
+    } catch (error) {
+      if (!signal.aborted) {
+        logFailure(`request failed (${match[1] ? 'playlist' : 'segment'}, ${error?.reason ?? 'unknown'}), returning 502`);
+        sendError(res, 502, 'iptv_media_failed', 'Stream unavailable or unsupported.', headers);
+      }
     } finally {
       active--;
     }
@@ -50,6 +90,7 @@ function createMediaHandler(iptv) {
 const LIBRARY_STREAM_PATTERN = /^\/api\/v1\/library\/items\/([a-zA-Z0-9_-]+)\/stream$/;
 const DOORBELL_FEED_PATTERN = /^\/api\/v1\/doorbell\/feed\/([a-zA-Z0-9_-]+)$/;
 const PAIR_DEVICE_PATTERN = /^\/api\/v1\/pair\/devices\/([a-zA-Z0-9_-]+)$/;
+const GAMING_ART_PATTERN = /^\/api\/v1\/gaming\/art\/([a-z0-9][a-z0-9-]{0,47})$/;
 
 const ROUTE_METHODS = new Map([
   ['/health', ['GET', 'OPTIONS']],
@@ -58,6 +99,8 @@ const ROUTE_METHODS = new Map([
   ['/api/v1/iptv', ['GET', 'OPTIONS']],
   ['/api/v1/weather', ['GET', 'OPTIONS']],
   ['/api/v1/handoff/status', ['GET', 'OPTIONS']],
+  ['/api/v1/gaming/catalog', ['GET', 'OPTIONS']],
+  ['/api/v1/gaming/launch', ['POST', 'OPTIONS']],
   ['/api/v1/library', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/status', ['GET', 'OPTIONS']],
   ['/api/v1/doorbell/events', ['GET', 'OPTIONS']],
@@ -117,6 +160,7 @@ async function readJsonBody(req) {
  *   weather?: ReturnType<import('./weather.mjs').createWeatherService>,
  *   missionMetrics?: ReturnType<import('./mission-metrics.mjs').createMissionMetrics>,
  *   iptv?: ReturnType<import('./iptv.mjs').createIptvService>,
+ *   gaming?: ReturnType<import('./gaming.mjs').createGamingService>,
  *   isLoopbackCheck?: (req: import('node:http').IncomingMessage) => boolean
  * }} context
  */
@@ -131,10 +175,49 @@ export function createRequestHandler(context) {
     weather,
     missionMetrics,
     iptv,
+    gaming = null,
+    iptvStore = null,
+    logoFetchImpl = fetchPublicMedia,
     isLoopbackCheck = isLoopbackRequest,
   } = context;
   const corsConfig = readCorsConfig(env);
   const handleMedia = createMediaHandler(iptv);
+  const handleLogo = createLogoHandler({ iptv, fetchImpl: logoFetchImpl });
+
+  // Local UI gate: a paired token when LAN auth is on; otherwise loopback plus the local UI header.
+  // Browsers cannot send that custom header cross-site without a preflight, so this blocks CSRF.
+  const localUiAllowed = (req) => auth.lanAuthRequired || (isLoopbackCheck(req) && req.headers['x-nexus-playback'] === '1');
+
+  async function handleProviders(match, req, res, headers) {
+    if (!iptvStore) return sendError(res, 503, 'providers_unavailable', 'Provider storage is not configured.', headers);
+    const [, id, action] = match;
+    try {
+      if (!id) {
+        if (req.method === 'GET') return sendJson(res, 200, { providers: await iptvStore.list() }, headers);
+        const body = await readJsonBody(req);
+        if (body === null) return sendError(res, 400, 'bad_request', 'Request body must be valid JSON.', headers);
+        return sendJson(res, 201, await iptvStore.create(body), headers);
+      }
+      if (!isProviderId(id)) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+      if (action === 'refresh') {
+        const result = await refreshProvider({ store: iptvStore, id });
+        if (result.missing) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+        return sendJson(res, 200, { id, ok: result.ok, error: result.error ?? null, channels: result.channels ?? null }, headers);
+      }
+      if (req.method === 'DELETE') {
+        if (!(await iptvStore.remove(id))) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+        return sendJson(res, 200, { removed: true, id }, headers);
+      }
+      const body = await readJsonBody(req);
+      if (body === null) return sendError(res, 400, 'bad_request', 'Request body must be valid JSON.', headers);
+      const updated = await iptvStore.update(id, body);
+      if (!updated) return sendError(res, 404, 'not_found', 'Provider not found.', headers);
+      return sendJson(res, 200, updated, headers);
+    } catch (error) {
+      if (error?.status && error?.code) return sendError(res, error.status, error.code, error.message, headers);
+      return sendError(res, 500, 'providers_failed', 'The provider request could not be completed.', headers);
+    }
+  }
 
   /**
    * @param {import('node:http').IncomingMessage} req
@@ -164,11 +247,17 @@ export function createRequestHandler(context) {
     const feedMatch = DOORBELL_FEED_PATTERN.exec(pathname);
     const pairDeviceMatch = PAIR_DEVICE_PATTERN.exec(pathname);
     const mediaMatch = IPTV_MEDIA.exec(pathname);
-    const allowedMethods = streamMatch || feedMatch || mediaMatch
+    const logoMatch = IPTV_LOGO.exec(pathname);
+    const providersMatch = IPTV_PROVIDERS.exec(pathname);
+    const scheduleMatch = IPTV_SCHEDULE.exec(pathname);
+    const gamingArtMatch = GAMING_ART_PATTERN.exec(pathname);
+    const allowedMethods = streamMatch || feedMatch || mediaMatch || logoMatch || scheduleMatch || gamingArtMatch
       ? ['GET', 'OPTIONS']
-      : pairDeviceMatch
-        ? ['DELETE', 'OPTIONS']
-        : ROUTE_METHODS.get(pathname);
+      : providersMatch
+        ? (providersMatch[2] ? ['POST', 'OPTIONS'] : providersMatch[1] ? ['POST', 'DELETE', 'OPTIONS'] : ['GET', 'POST', 'OPTIONS'])
+        : pairDeviceMatch
+          ? ['DELETE', 'OPTIONS']
+          : ROUTE_METHODS.get(pathname);
 
     if (!allowedMethods) {
       sendError(res, 404, 'not_found', 'The requested route does not exist.', cors.headers);
@@ -284,6 +373,16 @@ export function createRequestHandler(context) {
       return handleMedia(mediaMatch, req, res, cors.headers);
     }
 
+    if (logoMatch) {
+      if (!localUiAllowed(req)) return sendError(res, 403, 'playback_forbidden', 'Open this channel in Nexus.', cors.headers);
+      return handleLogo(logoMatch, req, res, cors.headers);
+    }
+
+    if (providersMatch) {
+      if (!localUiAllowed(req)) return sendError(res, 403, 'playback_forbidden', 'Open Nexus to manage providers.', cors.headers);
+      return handleProviders(providersMatch, req, res, cors.headers);
+    }
+
     if (feedMatch) {
       // Media is token-gated even on loopback: a <video src> cannot send a Bearer header,
       // so a query token is accepted here and must be redacted from logs and evidence.
@@ -325,6 +424,17 @@ export function createRequestHandler(context) {
       return;
     }
 
+    if (scheduleMatch) {
+      try {
+        const data = await iptv.schedule(scheduleMatch[1]);
+        if (!data) return sendError(res, 404, 'not_found', 'Channel not found.', cors.headers);
+        sendJson(res, 200, data, cors.headers);
+      } catch {
+        sendError(res, 503, 'iptv_unavailable', 'The local TV guide could not be read.', cors.headers);
+      }
+      return;
+    }
+
     if (pathname === '/api/v1/mission') {
       const snapshot = await missionMetrics?.getSnapshot();
       if (!snapshot) {
@@ -359,6 +469,43 @@ export function createRequestHandler(context) {
         timeoutMs: adapterTimeoutMs,
       });
       sendJson(res, 200, { host, updatedAt: new Date().toISOString() }, cors.headers);
+      return;
+    }
+
+    if (pathname === '/api/v1/gaming/catalog') {
+      if (!gaming) return sendError(res, 503, 'gaming_unavailable', 'Gaming is not available.', cors.headers);
+      sendJson(res, 200, await gaming.catalog(), cors.headers);
+      return;
+    }
+
+    if (gamingArtMatch) {
+      if (!gaming) return sendError(res, 404, 'not_found', 'No art for that game.', cors.headers);
+      const art = await gaming.art(gamingArtMatch[1]);
+      if (!art) return sendError(res, 404, 'not_found', 'No art for that game.', cors.headers);
+      res.writeHead(200, {
+        ...cors.headers,
+        'Content-Type': art.contentType,
+        'Content-Length': art.body.length,
+        'Cache-Control': 'private, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(art.body);
+      return;
+    }
+
+    if (pathname === '/api/v1/gaming/launch') {
+      // Same CSRF gate as other state-changing local UI routes: a launch can wake the PC.
+      if (!localUiAllowed(req)) return sendError(res, 403, 'launch_forbidden', 'Launch games from Nexus.', cors.headers);
+      if (!gaming) return sendError(res, 503, 'gaming_unavailable', 'Gaming is not available.', cors.headers);
+      const body = await readJsonBody(req);
+      if (body === null) return sendError(res, 400, 'bad_request', 'Request body must be valid JSON.', cors.headers);
+      const result = await gaming.launch(body);
+      if (result.error) {
+        const { status, code, message, details } = result.error;
+        sendJson(res, status, { error: { code, message, ...details } }, cors.headers);
+        return;
+      }
+      sendJson(res, result.status, result.data, cors.headers);
       return;
     }
 

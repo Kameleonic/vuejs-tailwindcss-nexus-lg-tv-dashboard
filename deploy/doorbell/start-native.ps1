@@ -14,7 +14,7 @@ $DataDir = Join-Path $NativeDir 'data'
 $EnvFile = Join-Path $DeployDir '.env'
 $Go2RtcExe = Join-Path $NativeDir 'bin\go2rtc.exe'
 $Go2RtcConfig = Join-Path $DeployDir 'go2rtc.yaml'
-$EufyCli = Join-Path $NativeDir 'node_modules\.bin\eufy-security-ws.cmd'
+$EufyCli = Join-Path $NativeDir 'node_modules\.bin\eufy-security-server.cmd'
 
 function Read-DotEnvFile {
   param([string]$Path)

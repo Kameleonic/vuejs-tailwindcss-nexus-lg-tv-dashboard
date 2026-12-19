@@ -20,15 +20,17 @@ This roadmap is provisional. The shell and gateway have evolved beyond the origi
 ## Phase 3 · Settings → IPTV Providers
 
 - **Guide, preview and fullscreen implemented.** A private `-EnablePlayback` import enables manual HLS playback. Categories use a single searchable grid. See the [operator guide](docs/iptv.md).
-- **Remaining work** includes physical TV playback, multiple providers, scheduled refresh, logo fetching and provider editing. DRM and provider-specific credential headers remain unsupported.
+- **Providers, scheduled refresh and logos implemented (gateway and dashboard, unreviewed).** Up to 32 providers, each with private playlist and guide addresses, a refresh interval and a playback switch. The gateway refreshes due providers every 10 minutes, keeps the previous listings when a refresh fails, and proxies channel logos with image-signature checks. See [ADR 0009](docs/adr/0009-iptv-providers-refresh-logos.md) and the [operator guide](docs/iptv.md).
+- **Remaining work** includes physical TV playback on the packaged webOS app, the device check for logo images, and independent review of ADR 0009. DRM and provider-specific credential headers remain unsupported.
 
 ## Phases 3B and 3C · Gaming and PC Desktop
 
 1. **Local controls · implemented.** `/settings/gaming` and `/settings/desktop` store the first launch button and guide visibility independently. Each has its own reset. Launches remain manual.
 
-2. **Diagnostics · next.** Check decoder, audio and input capabilities in the packaged app on the C2.
-3. **Playback experiment.** Compare a LAN WebSocket bridge with native playback. Measure latency, dropped frames and audio sync before choosing a transport.
-4. **Separate management.** Give each mode independent hosts and presets. Gaming owns game selection and controllers. PC Desktop owns keyboard, mouse and scaling. Confirm before replacing any active session.
+2. **Game launch · implemented in source (2026-12-18).** Gateway catalogue and Sunshine `serverinfo` check; the Gaming grid opens Moonlight TV into the chosen game. Device test pending. See [ADR 0013](docs/adr/0013-pc-game-launch.md).
+3. **Diagnostics · next.** Check decoder, audio and input capabilities in the packaged app on the C2.
+4. **Playback experiment.** Compare a LAN WebSocket bridge with native playback. Measure latency, dropped frames and audio sync before choosing a transport.
+5. **Separate management.** Give each mode independent hosts and presets. Gaming owns game selection and controllers. PC Desktop owns keyboard, mouse and scaling. Confirm before replacing any active session.
 
 See the [agent handover](docs/research/game-streaming-and-emulation.md) for source files and test gates.
 

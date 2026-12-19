@@ -12,16 +12,17 @@ export const gamingScreen: HandoffScreen = Object.freeze({
   title: 'Gaming',
   status: 'Disconnected · no PC host configured',
   summary:
-    'Open Moonlight to stream games from your PC, or switch to the HDMI input connected to your PC or console.',
+    'Choose a game below to start it on your PC and stream it to this TV through Moonlight, or switch to the HDMI input connected to your PC or console.',
   steps: [
-    'Set up a streaming host on the PC. Game files stay on the PC.',
-    'Install Moonlight on the TV, then open it using the button above.',
-    'Pair Moonlight with the PC while both are on the same home network.',
-    'Select a game from the host in Moonlight.',
+    'Set up Sunshine on the PC and add your games to it. Game files stay on the PC.',
+    'Install Moonlight on the TV and pair it with the PC once, on the same home network.',
+    'List the same games in the Nexus gateway catalogue so they appear here.',
+    'Choose a game. Nexus checks the PC, then Moonlight starts the game and plays the stream.',
   ],
   limits: [
-    'Moonlight handles pairing and streaming.',
-    'Controller support and latency are unverified on any TV model.',
+    'Moonlight handles pairing, streaming and controller input.',
+    'Quit a running game in Moonlight before starting a different one.',
+    'Controller support and latency are unverified on this TV.',
   ],
 })
 

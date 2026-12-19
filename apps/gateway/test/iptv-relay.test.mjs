@@ -138,3 +138,41 @@ test('bounds manifest bytes and expires unused opaque links', async ({ mock }) =
   const oversized = createIptvRelay(async () => sample(playlist('# '.repeat(256 * 1024))));
   await assert.rejects(oversized.start(root), { message: 'IPTV media unavailable' });
 });
+
+test('serves open-ended and suffix ranges only when the upstream window matches the request', async () => {
+  const seen = [];
+  let answer;
+  const relay = createIptvRelay(async (url, options) => {
+    if (url === root) return sample(playlist('video.ts'));
+    seen.push(options.range);
+    return answer(url);
+  });
+  const [ts] = ids((await relay.start(root)).body);
+  const two = Buffer.concat([tsPacket(), tsPacket()]);
+  const one = tsPacket();
+
+  answer = () => sample(two, redirected, { status: 206, contentRange: 'bytes 188-563/564' });
+  assert.deepEqual(await relay.read(ts, { range: 'bytes=188-' }), {
+    body: two, status: 206, contentType: 'video/mp2t', contentRange: 'bytes 188-563/564',
+  });
+
+  answer = () => sample(one, redirected, { status: 206, contentRange: 'bytes 376-563/564' });
+  assert.deepEqual(await relay.read(ts, { range: 'bytes=-188' }), {
+    body: one, status: 206, contentType: 'video/mp2t', contentRange: 'bytes 376-563/564',
+  });
+  assert.deepEqual(seen, ['bytes=188-', 'bytes=-188']);
+
+  answer = () => sample(one, redirected, { status: 206, contentRange: 'bytes 0-187/564' });
+  await assert.rejects(relay.read(ts, { range: 'bytes=-188' }), { message: 'IPTV media unavailable' });
+
+  answer = () => sample(two, redirected, { status: 206, contentRange: 'bytes 0-375/564' });
+  await assert.rejects(relay.read(ts, { range: 'bytes=188-' }), { message: 'IPTV media unavailable' });
+
+  answer = () => sample(two, redirected, { status: 206, contentRange: 'bytes 188-563/564' });
+  await assert.rejects(relay.read(ts, { range: 'bytes=-188' }), { message: 'IPTV media unavailable' }, 'suffix start must equal total minus length');
+  answer = () => sample(two, redirected, { status: 206, contentRange: 'bytes 188-563/564' });
+  await assert.rejects(relay.read(ts, { range: 'bytes=188-375' }), { message: 'IPTV media unavailable' }, 'bounded end may not exceed the request');
+
+  answer = () => sample(one, redirected, { status: 206, contentRange: 'bytes 376-563/*' });
+  await assert.rejects(relay.read(ts, { range: 'bytes=-188' }), { message: 'IPTV media unavailable' });
+});
