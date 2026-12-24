@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased – December audit fixes
+
+**Settings to check when upgrading**
+
+- `NEXUS_DOORBELL_MODE` no longer defaults to the mock doorbell. Set `mock` to keep the demo.
+- If the TV reaches the gateway by a public-style host name, add it to `NEXUS_ALLOWED_HOSTS`. IP addresses, single-word names and `.local`, `.lan`, `.home`, `.internal` and `.home.arpa` names work without it.
+
+**On the TV**
+
+- Front Door shows LIVE only while the picture moves. When live view fails it says why and offers **Try again**.
+- One screen that cannot show the camera no longer stops the view on another screen.
+- Home and Front Door say so when doorbell rings stop reaching Nexus for more than 30 seconds (`eufy` mode).
+- "Ringing" clears when the ring banner goes away.
+- Holding OK no longer presses the next button by accident. On Front Door and the ring banner, a quick second press doesn't either. Before this, a second press on Stop or Dismiss could start the camera.
+- In `eufy` mode Front Door says it has ring alerts only, Start Live View is off, and Home offers Open Front Door instead of View Live. Home no longer offers a live view when no doorbell is set up.
+- A doorbell that is not set up says so. The demo doorbell is labelled Demo everywhere on Home and Front Door.
+- A doorbell ring appears above fullscreen channels and films. It never takes the remote's focus: press Up, then OK. In `eufy` mode it offers only Dismiss, because live video cannot start there yet. Rings show only while Nexus is open on the TV, and make no sound.
+- Back closes the open player or list before it leaves the screen. Not yet checked on a TV.
+- A failed guide refresh keeps the guide and the channel you are watching.
+- A paired TV no longer shows sample films or services when the gateway is down or its library is empty. In an outage it shows the last real data with its time.
+- Turning animations off no longer blanks the app after a visit to Mission Control.
+- Doorbell video with keyframes 2 s or more apart plays without constant skipping.
+
+**On the gateway**
+
+- Revoking a device closes its open video and event streams, and reports an error if the change could not be saved.
+- Web pages can no longer start pairing, list devices or revoke them.
+- In `eufy` mode the gateway listens for rings while idle and reconnects by itself.
+- The gateway exits if its port is taken, stops within about 5 seconds even if the Eufy service has frozen, and starts even if the saved doorbell history is locked.
+- A device that stops answering part-way no longer holds up the status view.
+- The native doorbell launcher keeps go2rtc on this PC only.
+
 ## Unreleased – Main Dev PC on the Mission map
 
 - The Mission map shows a **Main Dev PC** node on the ecosystem bus as the host of the Nexus Gateway, Sunshine and DevSwarm, which now sit beneath it in a new "On Dev PC" tier. The PC shows as online whenever the gateway answers.

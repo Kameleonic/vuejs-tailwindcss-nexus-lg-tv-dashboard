@@ -1068,18 +1068,18 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', syncVisib
   animation-play-state: paused;
 }
 
-:global([data-appearance-motion='off']) .mm-flow,
-:global([data-appearance-motion='off']) .mm-pulse-chev,
-:global([data-appearance-motion='off']) .mm-decision-ring,
-:global([data-appearance-motion='off']) .mm-ring-pulse {
+:global([data-appearance-motion='off'] .mm-flow),
+:global([data-appearance-motion='off'] .mm-pulse-chev),
+:global([data-appearance-motion='off'] .mm-decision-ring),
+:global([data-appearance-motion='off'] .mm-ring-pulse) {
   animation: none;
 }
 
-:global([data-appearance-motion='off']) .mm-flow {
+:global([data-appearance-motion='off'] .mm-flow) {
   opacity: 0;
 }
 
-:global([data-appearance-motion='off']) .mm-pulse-chev {
+:global([data-appearance-motion='off'] .mm-pulse-chev) {
   opacity: 0.72;
 }
 

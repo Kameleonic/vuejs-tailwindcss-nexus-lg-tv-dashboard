@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted } from 'vue'
+import { isBackKey, unlessSteppedBack } from './useBackLayer'
 
 export interface SpatialFocusController {
   handleKey(event: KeyboardEvent): boolean
@@ -45,10 +46,10 @@ export function createSpatialFocusController(): SpatialFocusController {
     const nav = document.querySelector<HTMLElement>('[data-nav-focus][aria-current="location"]')
       ?? document.querySelector<HTMLElement>('[data-nav-focus]')
 
-    if (['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461) {
+    if (isBackKey(event)) {
       const ambientBack = document.querySelector<HTMLElement>('[data-ambient-back]')
       if (ambientBack) {
-        ambientBack.click()
+        unlessSteppedBack(() => ambientBack.click())
         return true
       }
       nav?.focus()
@@ -73,7 +74,9 @@ export function useSpatialNavigation(): SpatialFocusController {
   const controller = createSpatialFocusController()
 
   function onKeydown(event: KeyboardEvent) {
-    if (controller.handleKey(event)) event.preventDefault()
+    // A real Back button must still reach the browser, which returns to the previous screen.
+    const browserGoesBack = event.key === 'BrowserBack' || event.key === 'GoBack' || event.keyCode === 461
+    if (controller.handleKey(event) && !browserGoesBack) event.preventDefault()
   }
 
   onMounted(() => window.addEventListener('keydown', onKeydown))

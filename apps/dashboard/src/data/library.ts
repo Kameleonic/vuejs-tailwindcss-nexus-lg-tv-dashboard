@@ -13,6 +13,8 @@ export interface LibraryItem {
 export interface LibraryCatalogResult {
   dataMode: 'live' | 'sample'
   items: readonly LibraryItem[]
+  /** Set with sample data when the gateway did answer and simply has no media. */
+  empty?: boolean
 }
 
 export interface LibraryRepository {
@@ -130,7 +132,7 @@ export function createGatewayLibraryRepository(options: GatewayLibraryOptions = 
       if (!response.ok) return sampleFallback()
       const payload = (await response.json()) as GatewayLibraryResponse
       if (payload?.mode !== 'live' || !Array.isArray(payload.items) || payload.items.length === 0) {
-        return sampleFallback()
+        return { ...(await sampleFallback()), empty: true }
       }
       const resolveUrl = options.resolveStreamUrl ?? ((u: string) => u)
       const items: LibraryItem[] = payload.items.map((item) => ({

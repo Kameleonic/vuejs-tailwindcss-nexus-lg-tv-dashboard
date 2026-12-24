@@ -45,6 +45,10 @@ export function createPairingAuth(options = {}) {
 
   /** @type {Map<string, { deviceId: string, tokenHash: Buffer, deviceName: string, pairedAt: string }>} */
   const devices = new Map();
+  /** Open long-lived responses by device, so revoking a device can close them. */
+  const openResponses = new Map();
+  /** Devices revoked in memory whose removal has not reached disk yet. */
+  const unsavedRevocations = new Set();
 
   function loadPersistedDevices() {
     if (!storePath) return;
@@ -73,8 +77,9 @@ export function createPairingAuth(options = {}) {
     }
   }
 
+  /** Returns false when the store could not be written; in-memory state is still authoritative. */
   function savePersistedDevices() {
-    if (!storePath) return;
+    if (!storePath) return true;
     try {
       fs.mkdirSync(path.dirname(storePath), { recursive: true });
       const serialized = Array.from(devices.values()).map((d) => ({
@@ -86,8 +91,10 @@ export function createPairingAuth(options = {}) {
       const tmpPath = `${storePath}.${process.pid}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(serialized, null, 2), { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmpPath, storePath);
+      unsavedRevocations.clear();
+      return true;
     } catch {
-      // Best-effort persistence; in-memory state remains authoritative.
+      return false;
     }
   }
 
@@ -223,12 +230,31 @@ export function createPairingAuth(options = {}) {
     }));
   }
 
+  /**
+   * Remembers a long-lived response (events, doorbell feed, library file) until it closes.
+   * @param {string} deviceId
+   * @param {import('node:http').ServerResponse} res
+   */
+  function trackResponse(deviceId, res) {
+    const open = openResponses.get(deviceId) ?? new Set();
+    openResponses.set(deviceId, open.add(res));
+    res.once('close', () => {
+      open.delete(res);
+      if (open.size === 0 && openResponses.get(deviceId) === open) openResponses.delete(deviceId);
+    });
+  }
+
+  /**
+   * Removes a device and closes everything it has open. Access ends at once either way; `saved`
+   * is false when the removal did not reach disk, so a restart would let the device back in.
+   * Revoking again retries the save.
+   * @param {string} deviceId
+   */
   function revokeDevice(deviceId) {
-    const deleted = devices.delete(deviceId);
-    if (deleted) {
-      savePersistedDevices();
-    }
-    return deleted;
+    if (devices.delete(deviceId)) unsavedRevocations.add(deviceId);
+    else if (!unsavedRevocations.has(deviceId)) return { revoked: false, saved: true };
+    for (const res of openResponses.get(deviceId) ?? []) res.destroy();
+    return { revoked: true, saved: savePersistedDevices() };
   }
 
   return {
@@ -239,5 +265,6 @@ export function createPairingAuth(options = {}) {
     extractToken,
     listDevices,
     revokeDevice,
+    trackResponse,
   };
 }

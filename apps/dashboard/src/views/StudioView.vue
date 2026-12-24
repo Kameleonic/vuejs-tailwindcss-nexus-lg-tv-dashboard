@@ -7,6 +7,7 @@ import StudioPreview from '../components/StudioPreview.vue'
 import ThemeAmbience from '../components/ThemeAmbience.vue'
 import { scenes, isSceneId } from '../ambience/scenes'
 import { appearance, appearanceThemes, currentTheme, idleOptions, orderedShortcuts, resetAppearance, wallpaperUrl } from '../data/appearance'
+import { isBackKey, unlessSteppedBack } from '../composables/useBackLayer'
 import './studio.css'
 
 const router = useRouter()
@@ -57,10 +58,10 @@ function previewAmbient() {
 }
 
 function backKey(event: KeyboardEvent) {
-  if (!['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) && event.keyCode !== 461) return
+  if (!isBackKey(event)) return
   event.preventDefault()
   event.stopPropagation()
-  void router.push('/settings')
+  unlessSteppedBack(() => void router.push('/settings'))
 }
 
 onMounted(async () => {

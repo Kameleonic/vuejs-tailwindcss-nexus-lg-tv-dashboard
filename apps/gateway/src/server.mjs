@@ -43,6 +43,9 @@ export function createGatewayServer(options = {}) {
   const storePath = options.authStorePath ?? readAuthStorePath(env);
   const auth = createPairingAuth({ lanAuthRequired, storePath });
   const doorbellConfig = readDoorbellConfig(env);
+  if (doorbellConfig.mode === 'invalid') {
+    console.warn('NEXUS_DOORBELL_MODE must be mock, eufy or bridge. The doorbell is off until it is corrected.');
+  }
   const eventHistory = options.eventHistory ?? createEventHistory({ filePath: options.eventHistoryPath ?? null });
   const doorbell = createDoorbellController({
     ...doorbellConfig,
@@ -51,6 +54,10 @@ export function createGatewayServer(options = {}) {
     wakeDelayMs: options.wakeDelayMs,
     createWebSocket: options.createWebSocket,
     eufyCommandTimeoutMs: options.eufyCommandTimeoutMs,
+    ringAlertGraceMs: options.ringAlertGraceMs,
+    feedConnectTimeoutMs: options.feedConnectTimeoutMs,
+    feedFirstByteTimeoutMs: options.feedFirstByteTimeoutMs,
+    feedStallTimeoutMs: options.feedStallTimeoutMs,
   });
   const iptvStore = createProviderStore({
     dir: env.NEXUS_IPTV_DIR?.trim() || join(homedir(), '.nexus-tv', 'iptv'),

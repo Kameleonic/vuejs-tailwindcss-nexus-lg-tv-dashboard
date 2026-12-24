@@ -18,6 +18,14 @@ function describeSystemError(error) {
   return error?.code ?? 'unknown error';
 }
 
+/** Forces the exit if anything still holds the process. Never keeps it alive by itself. */
+function exitSoon() {
+  setTimeout(() => {
+    console.error('Nexus gateway shutdown timed out; forcing exit.');
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS).unref();
+}
+
 /**
  * Registers graceful SIGINT/SIGTERM shutdown handlers for the HTTP server.
  * @param {import('node:http').Server} server
@@ -28,13 +36,8 @@ function registerShutdownHandlers(server) {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`Received ${signal}; shutting down Nexus gateway.`);
-    const timer = setTimeout(() => {
-      console.error('Nexus gateway shutdown timed out; forcing exit.');
-      process.exit(1);
-    }, SHUTDOWN_TIMEOUT_MS);
-    timer.unref();
+    exitSoon();
     server.close((error) => {
-      clearTimeout(timer);
       if (error) {
         console.error(`Nexus gateway close error (${describeSystemError(error)}).`);
         process.exitCode = 1;
@@ -75,6 +78,9 @@ async function main() {
         'Choose another NEXUS_GATEWAY_PORT or stop the process that uses this port.',
     );
     process.exitCode = 1;
+    // The doorbell already has a connection open, which would keep this process alive unseen.
+    server.close();
+    exitSoon();
     return;
   }
 

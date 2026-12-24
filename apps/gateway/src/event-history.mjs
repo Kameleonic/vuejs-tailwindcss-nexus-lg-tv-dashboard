@@ -25,10 +25,18 @@ export function createEventHistory(options = {}) {
 
   function load() {
     if (!filePath || !fs.existsSync(filePath)) return;
+    let text;
+    try {
+      text = fs.readFileSync(filePath, 'utf8');
+    } catch (error) {
+      // Leave the file as it is: it may only be locked, and new events are still appended to it.
+      console.warn(`Nexus doorbell history could not be read (${error?.code ?? 'unknown error'}); starting without it.`);
+      return;
+    }
     const cutoff = now() - retentionMs;
     const kept = [];
     let dropped = false;
-    for (const line of fs.readFileSync(filePath, 'utf8').split('\n')) {
+    for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
         const item = JSON.parse(line);
@@ -47,7 +55,12 @@ export function createEventHistory(options = {}) {
       }
     }
     entries = kept.slice(-maxEvents);
-    if (dropped || entries.length !== kept.length) rewrite();
+    if (!dropped && entries.length === kept.length) return;
+    try {
+      rewrite();
+    } catch (error) {
+      console.warn(`Nexus doorbell history could not be tidied (${error?.code ?? 'unknown error'}); it will be tried again at the next start.`);
+    }
   }
 
   function rewrite() {

@@ -1,7 +1,7 @@
 import { buildStatusPayload, probeSunshine } from './adapters.mjs';
 import { isLoopbackRequest } from './auth.mjs';
-import { readCorsConfig } from './config.mjs';
-import { evaluateCors } from './cors.mjs';
+import { readAllowedHosts, readCorsConfig } from './config.mjs';
+import { evaluateCors, isAllowedHost } from './cors.mjs';
 import { HISTORY_RANGES } from './event-history.mjs';
 import { sendError, sendJson, sendNoContent } from './http-response.mjs';
 import { HEALTH_BODY } from './mock-status.mjs';
@@ -88,6 +88,12 @@ export function createMediaHandler(iptv, { fetchMedia = fetchPublicMedia, maxAct
   };
 }
 const LIBRARY_STREAM_PATTERN = /^\/api\/v1\/library\/items\/([a-zA-Z0-9_-]+)\/stream$/;
+/** The random id a screen gives its own live view, or '' when absent or malformed. */
+function readViewer(req, name) {
+  const value = new URL(req.url, PLACEHOLDER_BASE).searchParams.get(name) ?? '';
+  return /^[a-z0-9]{1,32}$/i.test(value) ? value : '';
+}
+
 const DOORBELL_FEED_PATTERN = /^\/api\/v1\/doorbell\/feed\/([a-zA-Z0-9_-]+)$/;
 const PAIR_DEVICE_PATTERN = /^\/api\/v1\/pair\/devices\/([a-zA-Z0-9_-]+)$/;
 const GAMING_ART_PATTERN = /^\/api\/v1\/gaming\/art\/([a-z0-9][a-z0-9-]{0,47})$/;
@@ -183,6 +189,7 @@ export function createRequestHandler(context) {
     isLoopbackCheck = isLoopbackRequest,
   } = context;
   const corsConfig = readCorsConfig(env);
+  const allowedHosts = readAllowedHosts(env);
   const handleMedia = createMediaHandler(iptv);
   const handleLogo = createLogoHandler({ iptv, fetchImpl: logoFetchImpl });
 
@@ -226,6 +233,10 @@ export function createRequestHandler(context) {
    * @param {import('node:http').ServerResponse} res
    */
   return async function handleRequest(req, res) {
+    if (!isAllowedHost(req.headers?.host, allowedHosts)) {
+      sendError(res, 403, 'host_not_allowed', 'Unknown host name. Use an IP address or add the name to NEXUS_ALLOWED_HOSTS.');
+      return;
+    }
     const origin = typeof req.headers?.origin === 'string' ? req.headers.origin : undefined;
     const cors = evaluateCors(origin, corsConfig);
     if (!cors.allowed) {
@@ -289,6 +300,11 @@ export function createRequestHandler(context) {
     }
 
     // Pairing management endpoints (loopback-only for start/list/revoke; open for claim/status).
+    // They are workstation commands: a request with an Origin comes from a web page, so refuse it.
+    if (origin !== undefined && (pathname === '/api/v1/pair/start' || pathname === '/api/v1/pair/devices' || pairDeviceMatch)) {
+      sendError(res, 403, 'workstation_only', 'Manage pairing from the workstation, not from a web page.', cors.headers);
+      return;
+    }
     if (pathname === '/api/v1/pair/start') {
       if (!isLoopbackCheck(req)) {
         sendError(res, 403, 'loopback_only', 'Pairing can only be initiated from loopback.', cors.headers);
@@ -343,9 +359,13 @@ export function createRequestHandler(context) {
         sendError(res, 403, 'loopback_only', 'Device revocation is loopback-only.', cors.headers);
         return;
       }
-      const revoked = auth.revokeDevice(pairDeviceMatch[1]);
+      const { revoked, saved } = auth.revokeDevice(pairDeviceMatch[1]);
       if (!revoked) {
         sendError(res, 404, 'not_found', 'Paired device not found.', cors.headers);
+        return;
+      }
+      if (!saved) {
+        sendError(res, 500, 'revocation_not_saved', 'The device is cut off now, but this could not be saved, so a restart would let it back in. Try again.', cors.headers);
         return;
       }
       sendJson(res, 200, { revoked: true, deviceId: pairDeviceMatch[1] }, cors.headers);
@@ -365,6 +385,7 @@ export function createRequestHandler(context) {
         });
         return;
       }
+      if (streamMatch || pathname === '/api/v1/doorbell/events') auth.trackResponse(device.deviceId, res);
     }
 
     if (mediaMatch) {
@@ -396,7 +417,8 @@ export function createRequestHandler(context) {
         });
         return;
       }
-      doorbell.streamFeed(feedMatch[1], req, res, cors.headers, { fetchImpl });
+      auth.trackResponse(device.deviceId, res);
+      doorbell.streamFeed(feedMatch[1], req, res, cors.headers, { fetchImpl, viewer: readViewer(req, 'viewer') });
       return;
     }
 
@@ -557,7 +579,12 @@ export function createRequestHandler(context) {
     }
 
     if (pathname === '/api/v1/doorbell/stream/stop') {
-      sendJson(res, 200, doorbell.stopStream('user_stopped'), cors.headers);
+      const query = new URL(req.url, PLACEHOLDER_BASE).searchParams;
+      if (!query.has('failedViewer')) return sendJson(res, 200, doorbell.stopStream('user_stopped'), cors.headers);
+      const viewer = readViewer(req, 'failedViewer');
+      const session = query.get('session');
+      if (!viewer || !session) return sendError(res, 400, 'bad_request', 'A failed screen must name itself and its session.', cors.headers);
+      sendJson(res, 200, doorbell.viewerFailed(viewer, session), cors.headers);
       return;
     }
 

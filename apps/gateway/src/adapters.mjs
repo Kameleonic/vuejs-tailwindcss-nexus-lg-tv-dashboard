@@ -3,6 +3,7 @@
 // to prevent SSRF to public or link-local metadata addresses.
 
 const ADAPTER_TIMEOUT_MS = 1000;
+const MAX_ADAPTER_BODY_BYTES = 256 * 1024;
 
 /**
  * Checks whether an IPv4 address is loopback (127.0.0.0/8) or RFC1918 private.
@@ -54,8 +55,25 @@ export function parsePrivateWsUrl(rawUrl) {
   return parsePrivateUpstreamUrl(rawUrl, ['ws:', 'wss:']);
 }
 
+/** Reads at most MAX_ADAPTER_BODY_BYTES of a reply and drops the rest. */
+async function readBoundedText(res) {
+  if (!res.body?.getReader) return (await res.text()).slice(0, MAX_ADAPTER_BODY_BYTES);
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (total < MAX_ADAPTER_BODY_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString('utf8');
+    chunks.push(value);
+    total += value.length;
+  }
+  reader.cancel().catch(() => {});
+  return Buffer.concat(chunks).subarray(0, MAX_ADAPTER_BODY_BYTES).toString('utf8');
+}
+
 /**
- * Performs a bounded GET request using AbortController.
+ * Performs a GET request whose whole reply, headers and body, must arrive within the timeout.
+ * The body is already read when this resolves, so `text()` and `json()` cannot stall.
  * @param {string} url
  * @param {Record<string, string>} headers
  * @param {typeof fetch} fetchImpl
@@ -63,9 +81,24 @@ export function parsePrivateWsUrl(rawUrl) {
  */
 async function fetchWithTimeout(url, headers, fetchImpl, timeoutMs = ADAPTER_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('adapter_timeout'));
+    }, timeoutMs);
+  });
+  const request = async () => {
+    const res = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
+    if (!res.ok) {
+      res.body?.cancel?.().catch(() => {});
+      return { ok: false, status: res.status, text: async () => '', json: async () => null };
+    }
+    const text = await readBoundedText(res);
+    return { ok: true, status: res.status, text: async () => text, json: async () => JSON.parse(text) };
+  };
   try {
-    return await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
+    return await Promise.race([request(), deadline]);
   } finally {
     clearTimeout(timer);
   }

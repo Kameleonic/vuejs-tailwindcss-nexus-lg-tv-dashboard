@@ -9,9 +9,10 @@ import { type Channel, categories, programmeLine, refitPage, useIptv } from '../
 import { useIptvSchedule } from '../composables/useIptvSchedule'
 import { useChannelLogos } from '../composables/useChannelLogos'
 import { recordRecentChannel, resumeTarget, withoutQueryKey } from '../composables/useIptvRecent'
+import { useBackLayer } from '../composables/useBackLayer'
 import './iptv-guide.css'
 
-const { channels, groups, busy, error, refresh, isFavourite, toggleFavourite, favouriteError } = useIptv()
+const { channels, groups, busy, error, checked, refresh, isFavourite, toggleFavourite, favouriteError } = useIptv()
 const route = useRoute()
 const router = useRouter()
 const resumeMessage = ref('')
@@ -144,14 +145,6 @@ function selectCategory(group: string | null) {
   void closeCategories()
 }
 
-function handleCategoryBack(event: KeyboardEvent) {
-  const back = ['Escape', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461
-  if (event.defaultPrevented || !back) return
-  event.preventDefault()
-  event.stopPropagation()
-  void closeCategories()
-}
-
 async function openDetails(id: string) {
   detailsId.value = id
   void loadSchedule(id)
@@ -175,22 +168,13 @@ function retryDetails(id: string) {
   void loadSchedule(id)
 }
 
-function handleDetailsBack(event: KeyboardEvent) {
-  const back = ['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461
-  if (event.defaultPrevented || !back) return
-  event.preventDefault()
-  event.stopPropagation()
-  void closeDetails()
-}
-
 function handleSearchKey(event: KeyboardEvent, inCategories = false) {
   if (event.isComposing) return
   if (event.key === 'ArrowDown') {
     if (inCategories) categoryPanel.value?.querySelector<HTMLElement>('.guide-category-choice')?.focus()
     else (guide.value?.querySelector<HTMLElement>('.guide-channel-preview') ?? categoryButton.value)?.focus()
   } else if (event.key === 'Escape') {
-    if (inCategories) void closeCategories()
-    else document.querySelector<HTMLElement>('[data-nav-focus][aria-current], [data-nav-focus][href$="/tv"]')?.focus()
+    document.querySelector<HTMLElement>('[data-nav-focus][aria-current], [data-nav-focus][href$="/tv"]')?.focus()
   } else return
   event.preventDefault()
   event.stopPropagation()
@@ -251,6 +235,9 @@ async function closePreview() {
   target?.focus()
 }
 
+useBackLayer(() => choosingCategory.value, () => void closeCategories())
+useBackLayer(() => Boolean(detailsChannel.value), () => void closeDetails())
+
 onMounted(() => {
   if (typeof ResizeObserver === 'function') rowsObserver = new ResizeObserver(fitRows)
   if (rowsList.value) { rowsObserver?.observe(rowsList.value); fitRows() }
@@ -280,7 +267,7 @@ watch(pageRows, (rows) => {
 
     <IptvPlayer v-if="selectedChannel" :channel="selectedChannel" @close="closePreview" @started="rememberChannel" />
 
-    <section v-if="detailsChannel" ref="detailsPanel" class="guide-details" aria-labelledby="guide-details-title" @keydown="handleDetailsBack">
+    <section v-if="detailsChannel" ref="detailsPanel" class="guide-details" aria-labelledby="guide-details-title">
       <div class="guide-picker-heading">
         <h2 id="guide-details-title">{{ detailsChannel.name }}</h2>
         <button type="button" class="guide-control" data-spatial-focus @click="closeDetails">Back to guide</button>
@@ -311,7 +298,7 @@ watch(pageRows, (rows) => {
       </ol>
     </section>
 
-    <section v-else-if="choosingCategory" ref="categoryPanel" class="guide-picker" aria-labelledby="guide-picker-title" @keydown="handleCategoryBack">
+    <section v-else-if="choosingCategory" ref="categoryPanel" class="guide-picker" aria-labelledby="guide-picker-title">
       <div class="guide-picker-heading">
         <h2 id="guide-picker-title">Channel categories</h2>
         <button type="button" class="guide-control" data-spatial-focus @click="closeCategories">Back to guide</button>
@@ -349,7 +336,7 @@ watch(pageRows, (rows) => {
           @click="playableOnly = !playableOnly"><HomeIcon name="play" /> HLS only</button>
         <p v-if="filtered.length" class="guide-count">{{ filtered.length }} {{ filtered.length === 1 ? 'channel' : 'channels' }}</p>
       </div>
-      <p v-if="error && channels.length" class="guide-message" role="status">{{ error }}</p>
+      <p v-if="error && channels.length" class="guide-message" role="status">{{ error }} Showing the guide from {{ programmeTime(checked) }}.</p>
       <p v-if="favouriteError" class="guide-message" role="status">{{ favouriteError }}</p>
       <p v-if="resumeMessage" class="guide-message" role="status">{{ resumeMessage }}</p>
 

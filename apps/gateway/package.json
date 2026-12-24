@@ -9,6 +9,6 @@
   "description": "Loopback-only, mock-mode Nexus gateway (Phase 2 first slice).",
   "scripts": {
     "start": "node src/main.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --import ./test/isolate.mjs --test test/*.test.mjs"
   }
 }

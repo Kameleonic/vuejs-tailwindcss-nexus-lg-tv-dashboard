@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { mseMimeType, parseAudioCodec, parseAvcCodec, playWithSoundFallback, splitInitSegment } from '../src/media/fmp4-mse.ts';
+import { playFmp4Feed, mseMimeType, parseAudioCodec, parseAvcCodec, playWithSoundFallback, splitInitSegment } from '../src/media/fmp4-mse.ts';
 
 // Init segment (ftyp + moov) from a 320x240 H.264 baseline 3.0 clip, made with ffmpeg
 // -movflags frag_keyframe+empty_moov+default_base_moof.
@@ -93,5 +93,50 @@ describe('playback with sound', () => {
     assert.equal(await playWithSoundFallback(video as unknown as HTMLVideoElement), 'failed');
     assert.equal(video.muted, false);
     assert.equal(video.calls, 1);
+  });
+});
+
+describe('the player itself catches up', () => {
+  it('jumps forward once when a real backlog has built up', async (t) => {
+    let now = 0;
+    t.mock.method(Date, 'now', () => now);
+    t.mock.method(URL, 'createObjectURL', () => 'blob:x');
+    t.mock.method(URL, 'revokeObjectURL', () => {});
+    let end = 0;
+    const buffer = {
+      updating: false,
+      buffered: { get length() { return end ? 1 : 0; }, start: () => 0, end: () => end },
+      appendBuffer(data: Uint8Array) { if (data.length < 100) end += 1; else end = 10; },
+      addEventListener() {}, removeEventListener() {}, remove() {},
+    };
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'MediaSource');
+    t.after(() => { if (before) Object.defineProperty(globalThis, 'MediaSource', before); else delete (globalThis as Record<string, unknown>).MediaSource; });
+    Object.defineProperty(globalThis, 'MediaSource', { configurable: true, value: class extends EventTarget {
+      readyState = 'open';
+      static isTypeSupported() { return true; }
+      addSourceBuffer() { return buffer; }
+      endOfStream() {}
+    } });
+    const jumps: number[] = [];
+    let position = 0;
+    const video = {
+      get currentTime() { return position; },
+      set currentTime(to: number) { jumps.push(to - position); position = to; },
+      play: () => Promise.resolve(), removeAttribute() {}, load() {},
+    } as unknown as HTMLVideoElement;
+    let piece = 0;
+    // The first piece leaves 10 s unplayed; after that one second plays for each second that arrives.
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (piece > 0) { now += 1000; position += piece > 1 ? 1 : 0; }
+        if (piece > 20) return controller.close();
+        controller.enqueue(piece === 0 ? INIT : new Uint8Array(8));
+        piece += 1;
+      },
+    }, { highWaterMark: 0 });
+    await playFmp4Feed(video, '/feed', { signal: new AbortController().signal, fetchImpl: async () => new Response(body), onError() {} });
+    assert.equal(jumps.length, 1, jumps.join());
+    assert.ok(jumps[0] > 7, String(jumps[0]));
   });
 });
