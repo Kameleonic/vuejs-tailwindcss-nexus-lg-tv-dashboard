@@ -132,7 +132,7 @@ export function useIptv() {
       checked.value = Date.now()
       error.value = ''
     } catch {
-      snapshot.value = undefined
+      // Keep the last good guide: clearing it would also close the channel being watched.
       error.value = 'Guide unavailable. Check your gateway and try again.'
     } finally {
       clearTimeout(timeout)

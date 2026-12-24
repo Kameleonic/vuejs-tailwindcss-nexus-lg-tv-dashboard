@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { doorbellSetup, isDoorbellProblem, ringAlertText } from '../data/doorbellText'
 import { useGatewayAuthStore } from './gatewayAuth'
 
 export type DoorbellState = 'sleeping' | 'waking' | 'live' | 'ringing' | 'offline'
@@ -16,7 +17,12 @@ export interface DoorbellSession {
 
 export interface DoorbellStatus {
   model: string
-  mode: 'mock' | 'eufy' | 'bridge'
+  /** 'unknown' is this app's own value for when the gateway has not answered. */
+  mode: 'mock' | 'eufy' | 'bridge' | 'unset' | 'invalid' | 'unknown'
+  /** false when the chosen mode is missing a setting on the PC. */
+  configured?: boolean
+  /** Whether rings reach Nexus; null or absent when this mode does not report rings. */
+  ringAlerts?: 'ready' | 'connecting' | 'not_receiving' | 'not_signed_in' | 'device_missing' | null
   state: DoorbellState
   powerMode: string
   batteryPercent: number | null
@@ -52,12 +58,15 @@ export interface RingBannerState {
 
 const DEFAULT_MODEL = 'Eufy Video Doorbell C31 (T8223)'
 const REQUEST_TIMEOUT_MS = 5000
+// The gateway allows 3 s to reach the Eufy service and 15 s for the doorbell to answer.
+const START_TIMEOUT_MS = 20000
+const RING_MESSAGE = "Someone's at the front door."
 const RING_BANNER_TTL_MS = 20000
 
 function offlineStatus(): DoorbellStatus {
   return {
     model: DEFAULT_MODEL,
-    mode: 'mock',
+    mode: 'unknown',
     state: 'offline',
     powerMode: 'wired_or_battery',
     batteryPercent: null,
@@ -72,7 +81,11 @@ async function fetchJsonWithTimeout<T>(
   fetchImpl: typeof fetch,
   headers: Record<string, string> = {},
   timeoutMs = REQUEST_TIMEOUT_MS,
-  hooks?: { onHttpStatus?: (status: number) => void; onNetworkError?: () => void },
+  hooks?: {
+    onHttpStatus?: (status: number) => void
+    onNetworkError?: () => void
+    onErrorCode?: (code: string) => void
+  },
 ): Promise<T | null> {
   if (typeof fetchImpl !== 'function') return null
   const controller = new AbortController()
@@ -84,7 +97,13 @@ async function fetchJsonWithTimeout<T>(
       signal: controller.signal,
     })
     hooks?.onHttpStatus?.(res.status)
-    if (!res.ok) return null
+    if (!res.ok) {
+      if (hooks?.onErrorCode) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: unknown } } | null
+        hooks.onErrorCode(typeof body?.error?.code === 'string' ? body.error.code : `http_${res.status}`)
+      }
+      return null
+    }
     return (await res.json()) as T
   } catch {
     hooks?.onNetworkError?.()
@@ -98,6 +117,15 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   const status = ref<DoorbellStatus>(offlineStatus())
   const busy = ref(false)
   const gatewayReachable = ref(false)
+  const statusChecked = ref(false)
+  /** Why the last live view failed, or '' when it did not. */
+  const problem = ref('')
+  /** The gateway answered, but does not know this TV. */
+  const refused = ref(false)
+  // Names this screen's own video feed, so the gateway can tell it from another screen's.
+  const viewer = Math.random().toString(36).slice(2, 12)
+  // A session this screen could not show. It may go on elsewhere, but must not reopen here by itself.
+  let givenUpSession = ''
   const remainingSeconds = ref(0)
   const sseConnected = ref(false)
   const historyRange = ref<HistoryRange>('today')
@@ -137,7 +165,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   }
   const ringBanner = ref<RingBannerState>({
     visible: false,
-    message: 'Front Door Ringing — Press OK to View Live',
+    message: RING_MESSAGE,
     at: null,
   })
 
@@ -146,7 +174,12 @@ export const useDoorbellStore = defineStore('doorbell', () => {
   let eventSource: EventSource | null = null
 
   const isLive = computed(() => status.value.state === 'live')
+  /** In eufy mode rings arrive, but live video cannot start yet, so offering it would be a dead end. */
+  const ringsOnly = computed(() => status.value.mode === 'eufy')
+  const canView = computed(() => ['ready', 'demo'].includes(setup.value) && !ringsOnly.value)
+  const ringNotice = computed(() => gatewayReachable.value ? ringAlertText(status.value.ringAlerts) : '')
   const isWaking = computed(() => status.value.state === 'waking')
+  const setup = computed(() => refused.value || useGatewayAuthStore().authState === 'revoked' ? 'unpaired' as const : doorbellSetup(status.value, gatewayReachable.value, statusChecked.value))
 
   function stopCountdown() {
     if (countdownTimer) {
@@ -177,26 +210,47 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     countdownTimer = setInterval(updateRemaining, 1000)
   }
 
+  function acceptStatus(next: DoorbellStatus) {
+    status.value = next.session && next.session.sessionId === givenUpSession
+      ? { ...next, state: 'sleeping', session: null }
+      : next
+    statusChecked.value = true
+    gatewayReachable.value = true
+    refused.value = false
+    if (problem.value === 'gateway_unreachable') problem.value = ''
+    syncCountdown(status.value.session)
+  }
+
+  function clearProblem() {
+    problem.value = ''
+  }
+
+  // The gateway stops ringing by itself after 20 s; do the same here in case that news is missed.
+  function hideRingBanner() {
+    ringBanner.value = { ...ringBanner.value, visible: false }
+    if (status.value.state === 'ringing') status.value = { ...status.value, state: 'sleeping' }
+  }
+
   function dismissRingBanner() {
     if (ringBannerTimer) {
       clearTimeout(ringBannerTimer)
       ringBannerTimer = null
     }
-    ringBanner.value = { ...ringBanner.value, visible: false }
+    hideRingBanner()
   }
 
-  function handleRingEvent(payload?: { message?: string; at?: string }) {
+  function handleRingEvent(payload?: { at?: string }) {
     if (ringBannerTimer) clearTimeout(ringBannerTimer)
     ringBanner.value = {
       visible: true,
-      message: payload?.message || 'Front Door Ringing — Press OK to View Live',
+      message: RING_MESSAGE,
       at: payload?.at ?? new Date().toISOString(),
     }
     if (status.value.state !== 'live' && status.value.state !== 'waking') {
       status.value = { ...status.value, state: 'ringing' }
     }
     ringBannerTimer = setTimeout(() => {
-      ringBanner.value = { ...ringBanner.value, visible: false }
+      hideRingBanner()
       ringBannerTimer = null
     }, RING_BANNER_TTL_MS)
   }
@@ -210,20 +264,19 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       auth.authHeaders(),
       REQUEST_TIMEOUT_MS,
       {
-        onHttpStatus: (code) => auth.reportHttpStatus(code),
-        onNetworkError: () => auth.reportNetworkError(),
+        onHttpStatus: (code) => { auth.reportHttpStatus(code); refused.value = code === 401 },
+        onNetworkError: () => { auth.reportNetworkError(); refused.value = false },
       },
     )
+    statusChecked.value = true
     if (!data) {
       gatewayReachable.value = false
       status.value = offlineStatus()
       syncCountdown(null)
       return status.value
     }
-    gatewayReachable.value = true
-    status.value = data
-    syncCountdown(data.session)
-    return data
+    acceptStatus(data)
+    return status.value
   }
 
   // A SSE error has no HTTP status; probe a token-gated route so a real 401 marks
@@ -249,6 +302,9 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     dismissRingBanner()
     const auth = useGatewayAuthStore()
     const previousState = status.value.state
+    let failure = 'gateway_unreachable'
+    problem.value = ''
+    givenUpSession = ''
     status.value = { ...status.value, state: 'waking' }
     try {
       const session = await fetchJsonWithTimeout<DoorbellSession>(
@@ -256,14 +312,17 @@ export const useDoorbellStore = defineStore('doorbell', () => {
         'POST',
         fetchImpl,
         auth.authHeaders(),
-        5000,
+        START_TIMEOUT_MS,
         {
           onHttpStatus: (code) => auth.reportHttpStatus(code),
           onNetworkError: () => auth.reportNetworkError(),
+          onErrorCode: (code) => { failure = code },
         },
       )
       if (!session || !session.sessionId) {
-        gatewayReachable.value = false
+        // An answer without a session means the start was cancelled, which is not a failure.
+        if (!session) problem.value = failure
+        gatewayReachable.value = Boolean(session) || failure !== 'gateway_unreachable'
         status.value = { ...status.value, state: previousState === 'offline' ? 'offline' : 'sleeping', session: null }
         syncCountdown(null)
         return null
@@ -304,9 +363,24 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     return Boolean(res?.stopped)
   }
 
+  /** Ends a live view that this TV can see has failed, and says why. */
+  async function failLive(reason: string, fetchImpl: typeof fetch = globalThis.fetch) {
+    const session = status.value.session
+    // The gateway has already refused this feed, and ends the session itself if nobody is watching.
+    const settledByGateway = reason === 'feed_unreachable' || reason === 'unauthorized' || reason.startsWith('feed_http_')
+    problem.value = reason === 'feed_unreachable' ? 'camera_busy' : reason
+    givenUpSession = session?.sessionId ?? ''
+    syncCountdown(null)
+    status.value = { ...status.value, state: 'sleeping', session: null }
+    if (settledByGateway || !session) return
+    // Never a plain stop: another screen may be showing the same session perfectly well.
+    const auth = useGatewayAuthStore()
+    await fetchJsonWithTimeout(auth.apiUrl(`/api/v1/doorbell/stream/stop?failedViewer=${viewer}&session=${session.sessionId}`), 'POST', fetchImpl, auth.authHeaders())
+  }
+
   async function triggerMockRing(fetchImpl: typeof fetch = globalThis.fetch) {
     const auth = useGatewayAuthStore()
-    const res = await fetchJsonWithTimeout<{ message?: string; at?: string }>(
+    const res = await fetchJsonWithTimeout<{ at?: string }>(
       auth.apiUrl('/api/v1/doorbell/mock/ring'),
       'POST',
       fetchImpl,
@@ -330,6 +404,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       source.onopen = () => {
         sseConnected.value = true
         gatewayReachable.value = true
+        refused.value = false
         auth.reportHttpStatus(200)
       }
       source.onerror = () => {
@@ -338,10 +413,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       }
       source.addEventListener('status', (ev) => {
         try {
-          const parsed = JSON.parse((ev as MessageEvent).data) as DoorbellStatus
-          status.value = parsed
-          gatewayReachable.value = true
-          syncCountdown(parsed.session)
+          acceptStatus(JSON.parse((ev as MessageEvent).data) as DoorbellStatus)
         } catch {
           // Ignore malformed event payloads.
         }
@@ -359,16 +431,26 @@ export const useDoorbellStore = defineStore('doorbell', () => {
       source.addEventListener('stream_live', (ev) => {
         try {
           const session = JSON.parse((ev as MessageEvent).data) as DoorbellSession
+          if (session.sessionId === givenUpSession) return
+          problem.value = ''
           status.value = { ...status.value, state: 'live', session }
           syncCountdown(session)
         } catch {
           // Ignore malformed event payloads.
         }
       })
-      source.addEventListener('stream_stopped', () => {
+      source.addEventListener('stream_stopped', (ev) => {
+        let stopped: { reason?: unknown; state?: DoorbellState } = {}
+        try {
+          stopped = JSON.parse((ev as MessageEvent).data) ?? {}
+        } catch {
+          // Still stopped, just without a reason.
+        }
+        // This screen's own reason says more than the gateway's note that a screen failed.
+        if (isDoorbellProblem(stopped.reason) && !(stopped.reason === 'viewer_failed' && problem.value)) problem.value = stopped.reason
         stopCountdown()
         remainingSeconds.value = 0
-        status.value = { ...status.value, state: 'sleeping', session: null }
+        status.value = { ...status.value, state: stopped.state ?? 'sleeping', session: null }
       })
       for (const name of ['ring', 'motion', 'stream_waking', 'stream_live', 'stream_stopped']) {
         source.addEventListener(name, scheduleHistoryRefresh)
@@ -396,6 +478,13 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     status,
     busy,
     gatewayReachable,
+    setup,
+    problem,
+    viewer,
+    ringsOnly,
+    canView,
+    ringNotice,
+    clearProblem,
     remainingSeconds,
     sseConnected,
     ringBanner,
@@ -409,6 +498,7 @@ export const useDoorbellStore = defineStore('doorbell', () => {
     fetchStatus,
     startLive,
     stopLive,
+    failLive,
     triggerMockRing,
     dismissRingBanner,
     handleRingEvent,

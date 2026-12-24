@@ -2,6 +2,8 @@ import { createPinia } from 'pinia'
 import { createApp, watchEffect } from 'vue'
 import App from './App.vue'
 import { appearance, currentTheme, wallpaperUrl } from './data/appearance'
+import { installOkGuard } from './composables/okGuard'
+import { installBackNavigation } from './composables/useBackLayer'
 import { router } from './router'
 import './styles.css'
 import './home.css'
@@ -21,5 +23,8 @@ watchEffect(() => {
   root.style.setProperty('--appearance-tertiary', tertiary)
   root.style.setProperty('--appearance-wallpaper', `url("${wallpaperUrl.value}")`)
 })
+
+installOkGuard()
+installBackNavigation(router)
 
 createApp(App).use(createPinia()).use(router).mount('#app')

@@ -13,25 +13,52 @@ export const STATUS_POLL_INTERVAL_MS = 30_000
 export const useDashboardStore = defineStore('dashboard', () => {
   const snapshot = ref<DashboardSnapshot>()
   const loadStatus = ref<'loading' | 'ready' | 'error'>('loading')
-  const dataSource = computed<'live' | 'sample'>(() => snapshot.value?.dataMode ?? 'sample')
+  /** 'none' means there is nothing true to show: this TV is paired but has had no answer yet. */
+  const dataSource = computed<'live' | 'sample' | 'none'>(() => snapshot.value?.dataMode
+    ?? (useGatewayAuthStore().isPaired ? 'none' : 'sample'))
+  /** True while `snapshot` is the last real answer rather than a current one. */
+  const stale = ref(false)
   let pollTimer: ReturnType<typeof setInterval> | undefined
   let refreshing = false
+  let lastHttpStatus = 0
 
   function gatewayRepository(): DashboardRepository {
     const auth = useGatewayAuthStore()
     return createGatewayDashboardRepository({
       endpoint: auth.apiUrl('/api/v1/status'),
       headers: auth.authHeaders(),
-      onHttpStatus: (status) => auth.reportHttpStatus(status),
+      onHttpStatus: (status) => {
+        lastHttpStatus = status
+        auth.reportHttpStatus(status)
+      },
       onNetworkError: () => auth.reportNetworkError(),
     })
   }
 
+  /**
+   * The repository answers with sample data when the gateway fails. Samples are a demo for a TV
+   * that was never connected; they must not stand in for this household's data in an outage.
+   */
+  function apply(next: DashboardSnapshot) {
+    const hadLive = snapshot.value?.dataMode === 'live'
+    const denied = lastHttpStatus === 401
+    const { isPaired } = useGatewayAuthStore()
+    if (next.dataMode === 'live' || (!isPaired && (!hadLive || denied))) {
+      snapshot.value = next
+      stale.value = false
+      loadStatus.value = 'ready'
+      return
+    }
+    if (!hadLive || denied) snapshot.value = undefined
+    stale.value = Boolean(snapshot.value)
+    loadStatus.value = snapshot.value ? 'ready' : 'error'
+  }
+
   async function load(repository?: DashboardRepository) {
     loadStatus.value = 'loading'
+    lastHttpStatus = 0
     try {
-      snapshot.value = await (repository ?? gatewayRepository()).getSnapshot()
-      loadStatus.value = 'ready'
+      apply(await (repository ?? gatewayRepository()).getSnapshot())
     } catch {
       loadStatus.value = 'error'
     }
@@ -45,14 +72,12 @@ export const useDashboardStore = defineStore('dashboard', () => {
   async function refreshLive(repository?: DashboardRepository) {
     if (refreshing) return
     refreshing = true
+    lastHttpStatus = 0
     try {
-      const next = await (repository ?? gatewayRepository()).getSnapshot()
-      if (next.dataMode === 'live') {
-        snapshot.value = next
-        loadStatus.value = 'ready'
-      }
+      apply(await (repository ?? gatewayRepository()).getSnapshot())
     } catch {
       // Keep the last good snapshot; the next tick retries.
+      stale.value = true
     } finally {
       refreshing = false
     }
@@ -75,5 +100,5 @@ export const useDashboardStore = defineStore('dashboard', () => {
     }
   }
 
-  return { snapshot, loadStatus, dataSource, load, refreshLive, startPolling, stopPolling }
+  return { snapshot, loadStatus, dataSource, stale, load, refreshLive, startPolling, stopPolling }
 })

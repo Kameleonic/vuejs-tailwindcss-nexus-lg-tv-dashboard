@@ -323,7 +323,7 @@ describe('useDoorbellStore start, stop, ring, and offline fallback lifecycle', (
     const ok = await store.triggerMockRing(ringFetch);
     assert.equal(ok, true);
     assert.equal(store.ringBanner.visible, true);
-    assert.match(store.ringBanner.message, /Front Door Ringing/);
+    assert.equal(store.ringBanner.message, "Someone's at the front door.", 'the wording is this app\'s own, whatever an older gateway sends');
 
     store.dismissRingBanner();
     assert.equal(store.ringBanner.visible, false);
@@ -530,7 +530,8 @@ describe('power-cycle pairing persistence and auto-reconnect state transitions',
     assert.equal(auth.authState, 'offline');
     assert.equal(auth.deviceToken, 'persisted-token-xyz');
     assert.equal(auth.gatewayBaseUrl, 'http://192.168.99.10:8787');
-    assert.equal(dashboard.dataSource, 'sample');
+    assert.equal(dashboard.dataSource, 'none', 'a paired TV never shows sample data in an outage');
+    assert.equal(dashboard.snapshot, undefined);
 
     // 2. Transient 503 -> still authState='offline', credentials still preserved.
     await dashboard.load(

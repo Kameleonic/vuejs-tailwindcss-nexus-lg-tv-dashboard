@@ -12,6 +12,18 @@ const SSE_HEARTBEAT_MS = 25000;
 const WS_CONNECT_TIMEOUT_MS = 3000;
 const EUFY_COMMAND_TIMEOUT_MS = 15000;
 const FEED_CONNECT_TIMEOUT_MS = 5000;
+// The C31 bridge may take up to 60 s to deliver its first output. After that, 15 s without data
+// means the camera has stopped. Both are judgement values; options can override them.
+const FEED_FIRST_BYTE_TIMEOUT_MS = 65000;
+const FEED_STALL_TIMEOUT_MS = 15000;
+const EUFY_RECONNECT_MIN_MS = 5000;
+const EUFY_RECONNECT_MAX_MS = 300000;
+// Asking again every minute notices a service that has frozen, or that signed in after we connected.
+const EUFY_RECHECK_MS = 60000;
+// A shorter interruption is not worth alarming anyone about.
+const RING_ALERT_GRACE_MS = 30000;
+const DRIVER_STATE_EVENTS = new Set(['connected', 'disconnected', 'push connected', 'push disconnected']);
+const RING_MESSAGE = 'Someone is at the front door';
 const BATTERY_POLL_MS = 60000;
 const BATTERY_READ_TIMEOUT_MS = 2000;
 
@@ -19,7 +31,7 @@ const BATTERY_READ_TIMEOUT_MS = 2000;
  * Creates a bounded, single-flight Eufy C31 doorbell controller supporting both
  * mock mode and live eufy-security-ws + go2rtc bridge mode (D3).
  * @param {{
- *   mode?: 'mock' | 'eufy' | 'bridge',
+ *   mode?: 'mock' | 'eufy' | 'bridge' | 'unset' | 'invalid',
  *   maxStreamSeconds?: number,
  *   wakeDelayMs?: number,
  *   eufyWsUrl?: string,
@@ -28,6 +40,13 @@ const BATTERY_READ_TIMEOUT_MS = 2000;
  *   go2rtcStream?: string,
  *   createWebSocket?: (url: string) => WebSocket,
  *   eufyCommandTimeoutMs?: number,
+ *   eufyReconnectMinMs?: number,
+ *   eufyReconnectMaxMs?: number,
+ *   eufyRecheckMs?: number,
+ *   ringAlertGraceMs?: number,
+ *   feedConnectTimeoutMs?: number,
+ *   feedFirstByteTimeoutMs?: number,
+ *   feedStallTimeoutMs?: number,
  *   eventHistory?: ReturnType<import('./event-history.mjs').createEventHistory>
  * }} [options]
  */
@@ -41,12 +60,23 @@ export function createDoorbellController(options = {}) {
   const go2rtcStream = options.go2rtcStream || 'doorbell_c31';
   const createWebSocket = options.createWebSocket ?? ((url) => new globalThis.WebSocket(url));
   const eufyCommandTimeoutMs = options.eufyCommandTimeoutMs ?? EUFY_COMMAND_TIMEOUT_MS;
+  const eufyReconnectMinMs = options.eufyReconnectMinMs ?? EUFY_RECONNECT_MIN_MS;
+  const eufyReconnectMaxMs = options.eufyReconnectMaxMs ?? EUFY_RECONNECT_MAX_MS;
+  const eufyRecheckMs = options.eufyRecheckMs ?? EUFY_RECHECK_MS;
+  const ringAlertGraceMs = options.ringAlertGraceMs ?? RING_ALERT_GRACE_MS;
+  const feedConnectTimeoutMs = options.feedConnectTimeoutMs ?? FEED_CONNECT_TIMEOUT_MS;
+  const feedFirstByteTimeoutMs = options.feedFirstByteTimeoutMs ?? FEED_FIRST_BYTE_TIMEOUT_MS;
+  const feedStallTimeoutMs = options.feedStallTimeoutMs ?? FEED_STALL_TIMEOUT_MS;
   /** @type {Map<string, (msg: any) => void>} */
   const pendingEufyResults = new Map();
 
   const eufyConfigured = Boolean(mode === 'eufy' && eufyWsUrl && go2rtcUrl && eufyDeviceSerial);
   const bridgeConfigured = Boolean(mode === 'bridge' && go2rtcUrl);
-  const idleState = () => (mode === 'mock' || eufyConfigured || bridgeConfigured ? 'sleeping' : 'offline');
+  const configured = mode === 'mock' || eufyConfigured || bridgeConfigured;
+  const idleState = () => (configured ? 'sleeping' : 'offline');
+  if (!configured && (mode === 'eufy' || mode === 'bridge')) {
+    console.warn(`Nexus doorbell: ${mode} mode is missing a setting or has an address that is not private, so the doorbell is off.`);
+  }
 
   /** @type {'sleeping' | 'waking' | 'live' | 'ringing' | 'offline'} */
   let state = idleState();
@@ -63,6 +93,18 @@ export function createDoorbellController(options = {}) {
   let ttlTimer = null;
   let ringTimer = null;
   let eufySocket = null;
+  let eufyConnecting = null;
+  let eufyRetryTimer = null;
+  let eufyRetryMs = eufyReconnectMinMs;
+  let eufyRecheckTimer = null;
+  /**
+   * Whether rings can reach Nexus. An open connection is not enough: the Eufy service accepts one
+   * while it is signed out. null when this mode does not report rings.
+   * @type {'ready' | 'connecting' | 'not_receiving' | 'not_signed_in' | 'device_missing' | null}
+   */
+  let ringAlerts = eufyConfigured ? 'connecting' : null;
+  let ringFault = null;
+  let ringFaultTimer = null;
   let disposed = false;
   /** @type {Set<import('node:http').ServerResponse>} */
   const sseClients = new Set();
@@ -140,6 +182,8 @@ export function createDoorbellController(options = {}) {
     return {
       model: DOORBELL_MODEL,
       mode,
+      configured,
+      ringAlerts,
       state,
       powerMode: 'wired_or_battery',
       batteryPercent: mode === 'mock' ? 86 : batteryPercent,
@@ -161,15 +205,15 @@ export function createDoorbellController(options = {}) {
     }
   }
 
-  function emitRing(sourceMessage = 'Front Door Ringing — Press OK to View Live') {
+  function emitRing(sourceMessage = RING_MESSAGE) {
     const at = new Date().toISOString();
     if (state !== 'live' && state !== 'waking') {
       state = 'ringing';
       clearRingTimer();
       ringTimer = setTimeout(() => {
-        if (state === 'ringing') {
-          state = 'sleeping';
-        }
+        if (state !== 'ringing') return;
+        state = idleState();
+        broadcast('status', getStatus());
       }, RING_AUTO_CLEAR_MS);
       ringTimer.unref();
     }
@@ -224,13 +268,20 @@ export function createDoorbellController(options = {}) {
       pendingEufyResults.get(msg.messageId)(msg);
       return;
     }
-    if (msg?.type !== 'event' || msg?.event?.source !== 'device') return;
+    if (msg?.type !== 'event') return;
+    if (msg.event?.source === 'driver') {
+      if (DRIVER_STATE_EVENTS.has(msg.event.event)) void checkRingListener(eufySocket);
+      return;
+    }
+    if (msg.event?.source !== 'device') return;
     if (eufyDeviceSerial && msg.event.serialNumber && msg.event.serialNumber !== eufyDeviceSerial) {
       return;
     }
+    // The service sends state: false when the button or motion alert ends. That is not a new event.
+    if (msg.event.state === false) return;
     const evName = String(msg.event.event ?? '').toLowerCase();
     if (evName === 'rings' || evName === 'ring') {
-      emitRing('Front Door Ringing — Press OK to View Live');
+      emitRing();
     } else if (evName === 'motion detected' || evName === 'motion_detected') {
       const at = new Date().toISOString();
       recordEvent({ type: 'motion', at });
@@ -242,6 +293,92 @@ export function createDoorbellController(options = {}) {
     if (eufySocket && eufySocket.readyState === 1) {
       return Promise.resolve(eufySocket);
     }
+    // The ring listener and a live view share one connection attempt.
+    eufyConnecting ??= connectEufySocket().finally(() => { eufyConnecting = null; });
+    return eufyConnecting;
+  }
+
+  /** Keeps a connection open while idle, because ring events arrive only on an open one. */
+  function listenForRings() {
+    if (disposed || !eufyConfigured) return;
+    ensureEufySocket().catch(scheduleRingListener);
+  }
+
+  function scheduleRingListener() {
+    if (disposed) return;
+    setRingFault('not_receiving');
+    if (eufyRetryTimer) return;
+    eufyRetryTimer = setTimeout(() => {
+      eufyRetryTimer = null;
+      listenForRings();
+    }, eufyRetryMs);
+    eufyRetryTimer.unref?.();
+    eufyRetryMs = Math.min(eufyRetryMs * 2, eufyReconnectMaxMs);
+  }
+
+  /** Asks the Eufy service to send events, and judges from its answer whether rings will come. */
+  async function checkRingListener(ws) {
+    let reply;
+    try {
+      reply = await sendEufyCommandAwait(ws, 'start_listening');
+    } catch {
+      dropEufySocket(ws);
+      return;
+    }
+    if (disposed || eufySocket !== ws) return;
+    const service = reply?.success ? reply.result?.state : null;
+    if (!service?.driver) setRingFault('not_receiving');
+    else if (!service.driver.connected) setRingFault('not_signed_in');
+    else if (!service.driver.pushConnected) setRingFault('not_receiving');
+    else if (!service.devices?.some((device) => (device?.serialNumber ?? device) === eufyDeviceSerial)) setRingFault('device_missing');
+    else {
+      eufyRetryMs = eufyReconnectMinMs;
+      setRingFault(null);
+    }
+  }
+
+  function setRingFault(fault) {
+    ringFault = fault;
+    if (!fault) {
+      clearTimeout(ringFaultTimer);
+      ringFaultTimer = null;
+      const wasOffline = state === 'offline';
+      if (wasOffline) state = idleState();
+      showRingAlerts('ready', wasOffline);
+    } else if (ringAlerts === 'ready' || ringAlerts === 'connecting') {
+      showRingAlerts('connecting');
+      ringFaultTimer ??= setTimeout(() => {
+        ringFaultTimer = null;
+        showRingAlerts(ringFault);
+      }, ringAlertGraceMs);
+      ringFaultTimer.unref?.();
+    } else {
+      showRingAlerts(fault);
+    }
+  }
+
+  function showRingAlerts(next, changed = false) {
+    if (next === ringAlerts && !changed) return;
+    if (next !== 'ready' && next !== 'connecting') console.warn(`Nexus doorbell: rings are not arriving (${next}).`);
+    else if (next === 'ready' && ringAlerts !== 'connecting') console.info('Nexus doorbell: rings are arriving again.');
+    ringAlerts = next;
+    broadcast('status', getStatus());
+  }
+
+  /** Forgets a connection that closed or stopped answering, and arranges a new one. */
+  function dropEufySocket(ws) {
+    if (!ws || eufySocket !== ws) return;
+    eufySocket = null;
+    for (const settle of [...pendingEufyResults.values()]) settle(null);
+    try {
+      ws.close();
+    } catch {
+      // Already closed.
+    }
+    scheduleRingListener();
+  }
+
+  function connectEufySocket() {
     return new Promise((resolve, reject) => {
       let settled = false;
       const ws = createWebSocket(eufyWsUrl.toString());
@@ -250,11 +387,7 @@ export function createDoorbellController(options = {}) {
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        try {
-          ws.close();
-        } catch {
-          // Ignore close errors.
-        }
+        dropEufySocket(ws);
         reject(new Error('eufy_ws_timeout'));
       }, WS_CONNECT_TIMEOUT_MS);
       timer.unref();
@@ -263,7 +396,7 @@ export function createDoorbellController(options = {}) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        sendEufyCommand(ws, 'start_listening');
+        void checkRingListener(ws);
         resolve(ws);
       };
 
@@ -275,7 +408,8 @@ export function createDoorbellController(options = {}) {
       };
 
       const onClose = () => {
-        if (eufySocket === ws) eufySocket = null;
+        if (!settled) onError();
+        dropEufySocket(ws);
       };
 
       const onMessage = (event) => {
@@ -309,6 +443,8 @@ export function createDoorbellController(options = {}) {
       streamUrl: `/api/v1/doorbell/feed/${sessionId}`,
       upstreamUrl: upstreamUrl ?? null,
       abortController: new AbortController(),
+      /** Open feed requests, from the moment they are made. @type {Map<import('node:http').ServerResponse, string>} */
+      feeds: new Map(),
       protocol,
       startedAt: new Date(nowMs).toISOString(),
       expiresAt: new Date(expiresAtMs).toISOString(),
@@ -346,7 +482,30 @@ export function createDoorbellController(options = {}) {
     return { stopped: true, reason, state, sessionId: previousSessionId, at };
   }
 
+  /**
+   * One screen cannot show the picture. Ends the session unless another screen has the feed open;
+   * the failing screen's own feed may still be closing, so it is not counted.
+   * @param {string} viewer
+   * @param {string} sessionId the session it failed in; a late report must not end a newer one
+   */
+  function viewerFailed(viewer, sessionId) {
+    const watched = [...(activeSession?.feeds.values() ?? [])].some((other) => other !== viewer);
+    if (activeSession?.sessionId !== sessionId || watched) return { stopped: false, state };
+    return stopStream('viewer_failed');
+  }
+
   async function startStream() {
+    if (mode === 'unset' || mode === 'invalid') {
+      return {
+        error: {
+          status: 503,
+          code: mode === 'unset' ? 'doorbell_not_configured' : 'doorbell_mode_invalid',
+          message: mode === 'unset'
+            ? 'The doorbell is not set up. Choose NEXUS_DOORBELL_MODE on the gateway.'
+            : 'NEXUS_DOORBELL_MODE must be mock, eufy or bridge.',
+        },
+      };
+    }
     if (mode === 'eufy' && !eufyConfigured) {
       return {
         error: {
@@ -424,7 +583,13 @@ export function createDoorbellController(options = {}) {
           ).toString();
           return { data: activateSession({ upstreamUrl, protocol: 'mse-mp4' }) };
         } catch {
+          if (state !== 'waking' || disposed) {
+            return { data: formatSession() ?? { sessionId: null, state, remainingSeconds: 0 } };
+          }
           state = 'offline';
+          broadcast('stream_stopped', {
+            sessionId: null, reason: 'eufy_bridge_unreachable', state, at: new Date().toISOString(),
+          });
           return {
             error: {
               status: 502,
@@ -469,17 +634,19 @@ export function createDoorbellController(options = {}) {
         },
       };
     }
-    return { data: emitRing('Front Door Ringing — Press OK to View Live') };
+    return { data: emitRing() };
   }
 
   /**
    * Streams the private bridge feed through an authenticated, opaque gateway path.
    * The upstream URL never leaves this process; only generic errors are returned.
+   * A feed that ends, stalls or cannot be reached ends the session with its own reason. A viewer
+   * leaving does not, and neither does a failed viewer while another has the feed open.
    * @param {string} sessionId
    * @param {import('node:http').IncomingMessage} req
    * @param {import('node:http').ServerResponse} res
    * @param {Record<string, string>} corsHeaders
-   * @param {{ fetchImpl?: typeof fetch, connectTimeoutMs?: number }} [options]
+   * @param {{ fetchImpl?: typeof fetch, connectTimeoutMs?: number, viewer?: string }} [options]
    */
   function streamFeed(sessionId, req, res, corsHeaders, options = {}) {
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -498,15 +665,46 @@ export function createDoorbellController(options = {}) {
       return;
     }
 
+    session.feeds.set(res, options.viewer ?? '');
     const controller = new AbortController();
     let settled = false;
     let timedOut = false;
+    let dataTimer = null;
     const stop = () => {
+      clearTimeout(dataTimer);
       if (settled) return;
       settled = true;
+      session.feeds.delete(res);
       controller.abort();
     };
-    const onSessionEnd = () => stop();
+    const feedFailed = (reason) => {
+      session.feeds.delete(res);
+      if (activeSession === session && session.feeds.size === 0) stopStream(reason);
+      else stop();
+    };
+    // While the viewer is too slow to take more data, silence says nothing about the camera.
+    const watchData = (reason, limitMs) => {
+      clearTimeout(dataTimer);
+      dataTimer = setTimeout(() => {
+        if (settled) return;
+        if (res.writableNeedDrain) watchData(reason, limitMs);
+        else feedFailed(reason);
+      }, limitMs);
+      dataTimer.unref?.();
+    };
+    const refuse = () => {
+      if (!res.headersSent && !res.destroyed) {
+        sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
+      }
+      feedFailed('feed_unreachable');
+    };
+    const onSessionEnd = () => {
+      clearTimeout(connectTimer);
+      if (!res.headersSent && !res.destroyed) {
+        sendError(res, 404, 'not_found', 'The live view ended before the camera answered.', corsHeaders);
+      }
+      stop();
+    };
     session.abortController.signal.addEventListener('abort', onSessionEnd, { once: true });
     req.once('close', stop);
     res.once('close', stop);
@@ -514,7 +712,7 @@ export function createDoorbellController(options = {}) {
     const connectTimer = setTimeout(() => {
       timedOut = true;
       stop();
-    }, options.connectTimeoutMs ?? FEED_CONNECT_TIMEOUT_MS);
+    }, options.connectTimeoutMs ?? feedConnectTimeoutMs);
     connectTimer.unref?.();
 
     void (async () => {
@@ -527,18 +725,14 @@ export function createDoorbellController(options = {}) {
       } catch {
         clearTimeout(connectTimer);
         // A connect timeout must still answer the client (unlike a real disconnect).
-        if ((timedOut || !settled) && !res.headersSent && !res.destroyed) {
-          sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
-        }
+        if (timedOut || !settled) refuse();
         return;
       }
       clearTimeout(connectTimer);
       const contentType = upstream.headers?.get?.('content-type') ?? '';
       if (!upstream.ok || !contentType.startsWith('video/') || !upstream.body) {
         try { upstream.body?.cancel?.(); } catch { /* Ignore cancellation errors. */ }
-        if (!settled && !res.headersSent) {
-          sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
-        }
+        if (!settled) refuse();
         return;
       }
       if (settled || res.destroyed) {
@@ -552,9 +746,22 @@ export function createDoorbellController(options = {}) {
         'X-Content-Type-Options': 'nosniff',
         ...corsHeaders,
       });
+      // Node holds headers until the first body write; the camera can take a minute to produce one.
+      res.flushHeaders();
       const stream = Readable.fromWeb(upstream.body);
+      watchData('feed_no_video', feedFirstByteTimeoutMs);
+      stream.on('data', () => {
+        watchData('feed_stalled', feedStallTimeoutMs);
+      });
       stream.on('error', () => {
+        if (!settled) feedFailed('feed_ended');
         if (!res.destroyed) res.destroy();
+      });
+      // End the session only once the viewer has everything that was sent.
+      stream.once('end', () => {
+        clearTimeout(dataTimer);
+        if (res.writableFinished) feedFailed('feed_ended');
+        else res.once('finish', () => feedFailed('feed_ended'));
       });
       res.once('close', () => {
         controller.abort();
@@ -563,11 +770,9 @@ export function createDoorbellController(options = {}) {
       stream.pipe(res);
     })().catch(() => {
       clearTimeout(connectTimer);
-      if (!res.headersSent && !res.destroyed) {
-        sendError(res, 502, 'upstream_unreachable', 'Could not reach the local doorbell bridge.', corsHeaders);
-      } else if (!res.destroyed) {
-        res.destroy();
-      }
+      const answered = res.headersSent;
+      refuse();
+      if (answered && !res.destroyed) res.destroy();
     });
   }
 
@@ -611,6 +816,9 @@ export function createDoorbellController(options = {}) {
     clearTtlTimer();
     clearRingTimer();
     clearInterval(batteryTimer);
+    clearTimeout(eufyRetryTimer);
+    clearTimeout(ringFaultTimer);
+    clearInterval(eufyRecheckTimer);
     activeSession?.abortController?.abort();
     activeSession = null;
     if (eufySocket) {
@@ -631,11 +839,21 @@ export function createDoorbellController(options = {}) {
     sseClients.clear();
   }
 
+  if (eufyConfigured) {
+    setRingFault('not_receiving');
+    listenForRings();
+    eufyRecheckTimer = setInterval(() => {
+      if (eufySocket?.readyState === 1) void checkRingListener(eufySocket);
+    }, eufyRecheckMs);
+    eufyRecheckTimer.unref?.();
+  }
+
   return {
     getStatus,
     getHistory: (query) => eventHistory.list(query),
     startStream,
     stopStream,
+    viewerFailed,
     triggerMockRing,
     subscribeEvents,
     streamFeed,

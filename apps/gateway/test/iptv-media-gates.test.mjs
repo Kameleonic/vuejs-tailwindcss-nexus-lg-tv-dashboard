@@ -25,7 +25,7 @@ after(() => {
 
 async function start(options) {
   const server = createGatewayServer({
-    env: { NEXUS_IPTV_FILE: absentGuide },
+    env: { NEXUS_IPTV_FILE: absentGuide, NEXUS_IPTV_DIR: path.join(tempDir, 'providers') },
     wakeDelayMs: 10,
     ...options,
   });

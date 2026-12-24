@@ -1,3 +1,15 @@
+## 2026-12-24 · December audit fixes (NEX-004 / ECO-20, ECO-30)
+
+Fixes for the nine High findings of the December audit, plus idle ring listening, pairing safety, the status timeout and sample content. The report is `docs/ecosystem/audits/2026-12-nexus-audit.md` in DevSwarm. Behaviour changes are in the [changelog](CHANGELOG.md) and the amendment to [ADR 0003](docs/adr/0003-authenticated-doorbell-media-proxy.md).
+
+Regression tests are in `audit-2026-12.test.mjs` (gateway), and `audit-2026-12.test.ts`, `screens.test.ts` and `fmp4-mse.test.ts` (dashboard). `screens.test.ts` mounts the real screens on a small fake page without layout, so how the ring banner looks over a fullscreen channel was checked in desktop Chrome, not by a test.
+
+Known limit: no doorbell mode gives both ring alerts and live video yet. `eufy` reports rings without video; `bridge` shows video without rings. Doing both is separate, later work. Leaving Front Door on one screen also ends the live view on every other screen. If Front Door is open on two screens, either one may get the picture. The other says the camera isn't available until the first stops, leaves Front Door, or reaches the time limit (120 s by default).
+
+For the later rings-and-video work: go2rtc must answer within the gateway's 5 s connect limit; in `eufy` mode a start that times out never sends a stop, and a stop sent while the connection is down is never sent again.
+
+Not verified: the TV and its Back button, the webOS simulator, a real C31, the real Eufy service, the listener's battery cost, go2rtc's actual open ports, and anything over the network. The feed time limits are judgement values.
+
 ## 2026-12-19 · Recent IPTV channels on Home
 
 The guide remembers up to eight channels on the TV (`nexus.iptv.recent.v1`, ID, name and time only) once a channel's video first plays. Home shows the latest four under **Continue on IPTV** and the latest three at the top of Recent activity. Each links to `/tv/guide?channel=<id>`, which waits for the guide to load, clears the query and opens the player. A channel that is missing or not playable shows a message instead. No gateway route changed.

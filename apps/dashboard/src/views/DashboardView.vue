@@ -12,6 +12,7 @@ import HomeSupportIcon from '../components/HomeSupportIcon.vue'
 import LivingSky from '../components/LivingSky.vue'
 import ThemeAmbience from '../components/ThemeAmbience.vue'
 import { appearance } from '../data/appearance'
+import { doorbellSummary } from '../data/doorbellText'
 import RecentActivity from '../components/RecentActivity.vue'
 import ServiceStatus from '../components/ServiceStatus.vue'
 import { useIptvRecent, watchedAgo } from '../composables/useIptvRecent'
@@ -53,8 +54,19 @@ function focusSection(hash: string) {
   document.getElementById(hash.slice(1))?.focus()
 }
 
+const doorbellUsable = computed(() => doorbell.setup === 'ready' || doorbell.setup === 'demo')
+const updatedTime = computed(() => dashboard.snapshot
+  ? new Date(dashboard.snapshot.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
+const sourceLabel = computed(() => {
+  if (auth.authState === 'revoked') return 'Not paired'
+  if (dashboard.stale) return `Last update ${updatedTime.value}`
+  if (dashboard.dataSource === 'live') return 'Local gateway'
+  if (dashboard.dataSource === 'sample') return 'Sample data'
+  return dashboard.loadStatus === 'loading' ? 'Connecting…' : "Can't reach Nexus"
+})
+
 function openDoorbellLive() {
-  void router.push({ path: '/doorbell', query: { autoplay: '1' } })
+  void router.push(doorbell.canView ? { path: '/doorbell', query: { autoplay: '1' } } : '/doorbell')
 }
 
 async function returnToHomeTop() {
@@ -90,17 +102,17 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
     <header class="home-header">
       <span class="home-source">
         <HomeIcon name="wifi" />
-        {{ dashboard.dataSource === 'live' ? 'Local gateway' : 'Sample data' }}
+        {{ sourceLabel }}
       </span>
       <HeaderWeather />
     </header>
     <h1 class="home-greeting">{{ greeting }}{{ dashboard.dataSource === 'sample' ? ', Alex' : '' }}</h1>
-    <FeaturedMedia v-if="dashboard.snapshot" :media="liveMedia" />
+    <FeaturedMedia v-if="dashboard.snapshot" :media="liveMedia" :sample="dashboard.dataSource === 'sample'" />
     <p v-else-if="dashboard.loadStatus === 'loading'" class="home-loading" role="status">Loading home…</p>
-    <p v-else class="home-loading" role="alert">Home snapshot is unavailable.</p>
+    <p v-else class="home-loading" role="alert">{{ auth.authState === 'revoked' ? 'This TV is no longer paired with Nexus.' : "Can't reach Nexus. Check that the Nexus PC is on." }}</p>
     <HomeQuickAccess />
     <HomeIptvRecent :channels="recentChannels" />
-    <HomeContinueWatching v-if="dashboard.snapshot && !liveMedia" />
+    <HomeContinueWatching v-if="dashboard.snapshot && dashboard.dataSource === 'sample'" />
     <section class="home-support" aria-labelledby="gateway-overview">
       <header class="home-support-bar">
         <h2 id="gateway-overview">Gateway overview</h2>
@@ -124,12 +136,13 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
         </button>
       </div>
       <p v-else-if="auth.authState === 'offline'" class="connection-hint" role="status">
-        <span><HomeSupportIcon name="alert" /> Gateway sleeping or unreachable. Reconnecting automatically.</span>
+        <span><HomeSupportIcon name="alert" /> Gateway sleeping or unreachable. Reconnecting automatically.
+          <template v-if="dashboard.stale">Showing the last update, from {{ updatedTime }}.</template></span>
       </p>
       <template v-if="dashboard.snapshot">
         <div class="support-grid">
           <ServiceStatus :services="dashboard.snapshot.services" />
-          <RecentActivity :jobs="activity" :data-mode="dashboard.dataSource" />
+          <RecentActivity :jobs="activity" :data-mode="dashboard.snapshot.dataMode" />
         </div>
         <section class="doorbell-summary-card" aria-labelledby="front-door-card-title">
           <svg class="home-doorbell-art" viewBox="0 0 640 170" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -139,14 +152,15 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
           <div class="home-doorbell-label">
             <HomeIcon name="doorbell" class="home-doorbell-icon" />
             <div>
-              <h2 id="front-door-card-title">Front Door <span>· Eufy C31</span></h2>
+              <h2 id="front-door-card-title">Front Door <span v-if="doorbell.setup === 'ready'">· Eufy C31</span></h2>
               <p class="doorbell-summary-state">
                 <span class="sr-only">Status</span>
-                <span class="home-doorbell-state" :data-state="doorbell.status.state">{{ doorbell.status.state }}</span>
-                <span v-if="doorbell.status.batteryPercent !== null" class="doorbell-summary-meta">
+                <span class="home-doorbell-state" :data-state="doorbell.status.state">{{ doorbellSummary(doorbell.setup, doorbell.status.state) }}</span>
+                <span v-if="doorbellUsable && doorbell.status.batteryPercent !== null" class="doorbell-summary-meta">
                   · Battery {{ doorbell.status.batteryPercent }}%
                 </span>
               </p>
+              <p v-if="doorbell.ringNotice" class="doorbell-ring-notice" role="status">{{ doorbell.ringNotice }}</p>
             </div>
           </div>
           <button
@@ -155,14 +169,14 @@ onBeforeUnmount(() => clearInterval(greetingTimer))
             data-spatial-focus
             @click="openDoorbellLive"
           >
-            <HomeIcon name="play" /> View Live
+            <HomeIcon :name="doorbell.canView ? 'play' : 'doorbell'" /> {{ doorbell.canView ? 'View Live' : 'Open Front Door' }}
           </button>
         </section>
-        <CapabilityPanels />
+        <CapabilityPanels v-if="dashboard.dataSource === 'sample'" />
         <footer class="home-support-footer">
           <p class="snapshot-time">
             <HomeSupportIcon name="clock" />
-            <span>{{ dashboard.dataSource === 'live' ? 'Live gateway snapshot' : 'Sample snapshot' }} ·
+            <span>{{ dashboard.stale ? 'Last update received' : dashboard.dataSource === 'live' ? 'Live gateway snapshot' : 'Sample snapshot' }} ·
               <time :datetime="dashboard.snapshot.updatedAt">
                 {{ new Date(dashboard.snapshot.updatedAt).toLocaleString([], { timeZone: 'UTC', timeZoneName: 'short' }) }}
               </time>

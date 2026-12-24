@@ -3,7 +3,9 @@ import { nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import AmbientOverlay from './components/AmbientOverlay.vue'
 import NavigationRail from './components/NavigationRail.vue'
+import RingBanner from './components/RingBanner.vue'
 import { useAmbientIdle } from './composables/useAmbientIdle'
+import { useBackLayer } from './composables/useBackLayer'
 import { useSpatialNavigation } from './composables/useSpatialNavigation'
 import { useDashboardStore } from './stores/dashboard'
 import { useDoorbellStore } from './stores/doorbell'
@@ -25,6 +27,7 @@ const { ambientActive, close, refresh } = useAmbientIdle(() =>
 )
 
 provide('ambienceCovered', ambientActive)
+useBackLayer(() => ambientActive.value, () => close(true))
 
 watch(() => router.currentRoute.value.path, () => {
   close(false)
@@ -40,17 +43,13 @@ async function focusSection(hash: string) {
   document.getElementById(hash.slice(1))?.focus()
 }
 
-function viewDoorbellFromBanner() {
-  doorbell.dismissRingBanner()
-  void router.push({ path: '/doorbell', query: { autoplay: '1' } })
-}
-
 function reconnectIfNeeded() {
   if (auth.authState === 'revoked') return
-  if (dashboard.dataSource !== 'live' || auth.authState === 'offline') {
+  if (dashboard.dataSource !== 'live' || dashboard.stale || auth.authState === 'offline') {
     void dashboard.load()
     void doorbell.fetchStatus()
   }
+  else if (!doorbell.gatewayReachable) void doorbell.fetchStatus()
   if (!doorbell.sseConnected) {
     doorbell.disconnectEvents()
     doorbell.connectEvents()
@@ -75,7 +74,7 @@ onMounted(() => {
   window.addEventListener('online', onOnline)
   document.addEventListener('visibilitychange', onVisibilityChange)
   reconnectTimer = setInterval(() => {
-    if (dashboard.dataSource !== 'live' || auth.authState === 'offline') {
+    if (dashboard.dataSource !== 'live' || dashboard.stale || auth.authState === 'offline' || !doorbell.gatewayReachable) {
       reconnectIfNeeded()
     }
   }, RECONNECT_INTERVAL_MS)
@@ -99,25 +98,7 @@ onBeforeUnmount(() => {
     :data-nexus-quiet="ambientActive || hidden ? 'true' : undefined"
     :aria-hidden="ambientActive ? 'true' : undefined"
   >
-    <div v-if="doorbell.ringBanner.visible" class="ring-banner" role="alert" aria-live="assertive">
-      <button
-        type="button"
-        class="ring-banner-action"
-        data-spatial-focus
-        @click="viewDoorbellFromBanner"
-      >
-        <span class="ring-banner-dot" aria-hidden="true">◉</span>
-        <span>{{ doorbell.ringBanner.message }}</span>
-      </button>
-      <button
-        type="button"
-        class="ring-banner-dismiss"
-        data-spatial-focus
-        @click="doorbell.dismissRingBanner()"
-      >
-        Dismiss
-      </button>
-    </div>
+    <RingBanner />
     <NavigationRail v-if="!['/music', '/mission'].includes(router.currentRoute.value.path)" @select="focusSection" />
     <RouterView />
   </div>

@@ -162,6 +162,7 @@ export async function playWithSoundFallback(video: HTMLVideoElement): Promise<'p
 export interface MseFeedOptions {
   signal: AbortSignal
   fetchImpl?: typeof fetch
+  /** Called once if the feed fails or ends by itself. Not called after `signal` is aborted. */
   onError?: (reason: string) => void
 }
 
@@ -183,9 +184,43 @@ function waitForUpdateEnd(sourceBuffer: SourceBuffer): Promise<void> {
   })
 }
 
+const CATCH_UP_WINDOW_MS = 10000
+const MAX_BACKLOG_SECONDS = 1.5
+const LIVE_MARGIN_SECONDS = 0.25
+
+/**
+ * Decides when to jump forward to the live edge. The camera sends video in pieces of one or more
+ * seconds, so the buffer is always fullest just after a piece arrives; jumping then would skip
+ * most of it. What shows real delay is the video still unplayed just before new data arrives. If
+ * that never drops below 1.5 s for 10 s, the player is behind by at least that much.
+ * Returns the position to jump to, or null.
+ */
+export function createCatchUp() {
+  let lowest = Infinity
+  let windowStart: number | null = null
+  return function check(position: number, bufferedEnd: number, now: number): number | null {
+    if (windowStart === null) windowStart = now
+    lowest = Math.min(lowest, Math.max(0, bufferedEnd - position))
+    if (now - windowStart < CATCH_UP_WINDOW_MS) return null
+    const backlog = lowest
+    lowest = Infinity
+    windowStart = now
+    return backlog > MAX_BACKLOG_SECONDS ? position + backlog - LIVE_MARGIN_SECONDS : null
+  }
+}
+
 /** Appends one chunk, trimming old media and retrying once if the buffer is full. */
-async function appendNow(video: HTMLVideoElement, buffer: SourceBuffer, data: Uint8Array): Promise<void> {
+async function appendNow(
+  video: HTMLVideoElement,
+  buffer: SourceBuffer,
+  data: Uint8Array,
+  catchUp: ReturnType<typeof createCatchUp>,
+): Promise<void> {
   await waitForUpdateEnd(buffer)
+  if (buffer.buffered.length) {
+    const jump = catchUp(video.currentTime, buffer.buffered.end(buffer.buffered.length - 1), Date.now())
+    if (jump !== null) video.currentTime = jump
+  }
   try {
     buffer.appendBuffer(data as BufferSource)
   } catch {
@@ -198,10 +233,10 @@ async function appendNow(video: HTMLVideoElement, buffer: SourceBuffer, data: Ui
     buffer.appendBuffer(data as BufferSource)
   }
   await waitForUpdateEnd(buffer)
-  // Stay at the live edge if the player fell behind.
+  // Step over a gap: the feed may not start at zero, and lost data leaves a hole.
   if (buffer.buffered.length) {
-    const liveEdge = buffer.buffered.end(buffer.buffered.length - 1)
-    if (liveEdge - video.currentTime > 1.5) video.currentTime = liveEdge - 0.25
+    const start = buffer.buffered.start(buffer.buffered.length - 1)
+    if (video.currentTime < start) video.currentTime = start
   }
 }
 
@@ -248,13 +283,14 @@ export async function playFmp4Feed(video: HTMLVideoElement, url: string, options
 
     const response = await fetchImpl(url, { signal: options.signal, cache: 'no-store' })
     if (!response.ok || !response.body) {
-      options.onError?.(`feed_http_${response.status}`)
+      options.onError?.(response.status === 401 ? 'unauthorized' : response.status === 502 ? 'feed_unreachable' : `feed_http_${response.status}`)
       return
     }
     reader = response.body.getReader()
 
     let pending = new Uint8Array(0)
     let sourceBuffer: SourceBuffer | null = null
+    const catchUp = createCatchUp()
     // Appends run one at a time, in order. A failed append is remembered and ends the loop.
     let chain: Promise<void> = Promise.resolve()
     let failure: unknown = null
@@ -286,8 +322,8 @@ export async function playFmp4Feed(video: HTMLVideoElement, url: string, options
         }
         const buffer = mediaSource.addSourceBuffer(mime)
         sourceBuffer = buffer
-        enqueue(() => appendNow(video, buffer, split.init))
-        if (split.rest.length) enqueue(() => appendNow(video, buffer, split.rest))
+        enqueue(() => appendNow(video, buffer, split.init, catchUp))
+        if (split.rest.length) enqueue(() => appendNow(video, buffer, split.rest, catchUp))
         pending = new Uint8Array(0)
         void playWithSoundFallback(video)
         continue
@@ -295,15 +331,19 @@ export async function playFmp4Feed(video: HTMLVideoElement, url: string, options
 
       const chunk = pending
       pending = new Uint8Array(0)
-      enqueue(() => appendNow(video, sourceBuffer as SourceBuffer, chunk))
+      enqueue(() => appendNow(video, sourceBuffer as SourceBuffer, chunk, catchUp))
     }
 
     await chain
     if (failure) throw failure
     if (mediaSource.readyState === 'open') mediaSource.endOfStream()
+    // A live camera has no natural end, so a clean finish is still a lost picture.
+    if (!options.signal.aborted) options.onError?.('feed_ended')
   } catch (error) {
     if (!options.signal.aborted) {
-      options.onError?.(error instanceof Error ? error.name : 'feed_failed')
+      console.warn('[doorbell] feed failed:', error instanceof Error ? error.name : 'unknown')
+      // A dropped connection rejects with TypeError; anything else is the player itself.
+      options.onError?.(error instanceof TypeError ? 'feed_ended' : 'player_failed')
     }
   } finally {
     cleanup()

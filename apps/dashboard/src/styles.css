@@ -290,7 +290,7 @@ progress::-moz-progress-bar { background: var(--teal); }
   top: 20px;
   right: 28px;
   left: calc(var(--rail-width) + 28px);
-  z-index: 20;
+  z-index: 1100; /* above the fullscreen channel (1000) and the film player (30) */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -315,6 +315,8 @@ progress::-moz-progress-bar { background: var(--teal); }
   font-weight: 700;
   text-align: left;
 }
+.ring-banner button:focus-visible { outline: 4px solid #f1fbf9; outline-offset: 3px; }
+.ring-banner-hint { color: #b9e3d9; font-weight: 600; }
 .ring-banner-dot { color: #ff7b72; font-size: 1.2em; }
 .ring-banner-dismiss {
   min-height: 44px;
@@ -323,7 +325,7 @@ progress::-moz-progress-bar { background: var(--teal); }
   border-radius: 10px;
   background: #0e2422;
   color: #d4ede6;
-  font-size: clamp(14px, 1vw, 18px);
+  font-size: clamp(16px, 1.05vw, 24px);
   font-weight: 600;
 }
 
@@ -347,6 +349,7 @@ progress::-moz-progress-bar { background: var(--teal); }
 }
 .doorbell-summary-meta { color: var(--muted); font-weight: 400; text-transform: none; }
 .doorbell-summary-btn { margin-top: 0; }
+.doorbell-ring-notice { margin-top: 6px; color: #ffd08a; font-size: clamp(16px, 1.2vw, 22px); font-weight: 600; }
 
 .doorbell-stage {
   margin-top: clamp(16px, 1.8vw, 32px);

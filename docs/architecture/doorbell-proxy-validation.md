@@ -21,13 +21,18 @@ proxy tests, are separate source/local evidence recorded in the shared handover.
 
 ## Checks (full ECO-30 matrix)
 
+No mode gives both rings and live video yet. Run rows 2, 2a and 4 in `eufy` mode, and rows 3 and 5-10 in
+`bridge` mode. A failure of the other half in either mode is expected, not a finding.
+
 | # | Check | Pass condition | Stop condition |
 | --- | --- | --- | --- |
 | 1 | TV reachability | Packaged app reaches the paired gateway over the approved LAN path; `/health` and `/api/v1/status` answer | Any unapproved exposure or `lanAuthRequired` off on a non-loopback bind |
-| 2 | Cold-start ring | With the doorbell idle, a ring event wakes the flow and surfaces the banner; no listener was established while idle | Ring never arrives, or an Eufy socket listener exists at idle |
-| 3 | First frame | `Start Live View` (or ring autoplay) yields a decoded/rendered first frame in the TV `<video>`; record the observed codec/resolution | No frame, black video, or an unauthenticated feed URL |
+| 2 | Cold-start ring | With the doorbell idle, a ring event surfaces the banner. In `eufy` mode one listening connection to the local Eufy service is open while idle, and no livestream starts by itself (owner decision, 2026-12-24) | Ring never arrives, more than one connection is open, or the camera wakes without a request |
+| 3 | First frame | `Start Live View` yields a decoded/rendered first frame in the TV `<video>`; record the observed codec/resolution | No frame, black video, or an unauthenticated feed URL |
+| 2a | Idle battery cost | Battery level recorded before and after a set idle period with the listener open; compare with the same period with the gateway stopped | Unexplained drain. This cost has never been measured |
 | 4 | Banner only while app active | Ring banner appears only while the dashboard app is active and clears on dismissal/TTL | Banner appears outside the app or persists |
-| 5 | Stop: Back/Esc | Back/Esc (webOS keyCode 461) ends the session; `device.stop_livestream` is observed | Stream continues |
+| 5 | Stop: Back/Esc | Back/Esc (webOS keyCode 461) ends the session, and the bridge's stream is seen to close | Stream continues |
+| 5a | OK pressed twice or held | On Stop, Start Live View and the ring banner's Dismiss (rings: `eufy` mode), a quick second press or a 2 s hold does nothing more; a press a second later works | The camera starts again, or the control behind the banner is pressed |
 | 6 | Stop: navigation | Leaving the doorbell view ends the session | Stream continues |
 | 7 | Stop: app exit | Exiting the app ends the session via the authenticated keepalive stop, or the TTL backstop | Unauthenticated relative beacon, or stream continues past TTL |
 | 8 | Stop: expiry/TTL | Session ends at `NEXUS_DOORBELL_MAX_STREAM_SECONDS`; in-flight proxied fetches are aborted | Any lingering `ffmpeg`, upstream fetch or session |

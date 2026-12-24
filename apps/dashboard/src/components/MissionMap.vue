@@ -141,6 +141,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', syncVisib
 .mm-status.mm-ok { fill: #96f6ea; }
 @keyframes mission-packets { to { stroke-dashoffset: -156; } }
 .mission-map[data-hidden='true'] .mm-flow { animation-play-state: paused; }
-:global([data-appearance-motion='off']) .mm-flow { animation: none; opacity: 0; }
+:global([data-appearance-motion='off'] .mm-flow) { animation: none; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .mm-flow { animation: none; opacity: 0; } }
 </style>

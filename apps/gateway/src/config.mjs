@@ -3,7 +3,9 @@
 
 export const GATEWAY_HOST = '127.0.0.1';
 export const DEFAULT_GATEWAY_PORT = 8787;
-export const DEFAULT_DOORBELL_MODE = 'mock';
+// No guessing: without a chosen mode the doorbell is reported as not set up, never as a mock one.
+export const DEFAULT_DOORBELL_MODE = 'unset';
+const DOORBELL_MODES = new Set(['mock', 'eufy', 'bridge']);
 export const DEFAULT_DOORBELL_MAX_STREAM_SECONDS = 120;
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -70,6 +72,14 @@ export function readCorsConfig(env = process.env) {
 }
 
 /**
+ * Reads extra Host names the gateway answers to, from NEXUS_ALLOWED_HOSTS (comma separated, no ports).
+ * @param {Record<string, string | undefined>} env
+ */
+export function readAllowedHosts(env = process.env) {
+  return (env.NEXUS_ALLOWED_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
  * Reads NEXUS_GATEWAY_PORT. Unset means the default port. Any other value must be
  * a plain decimal integer from 1 to 65535 with no sign, spaces or leading zeros.
  * @param {Record<string, string | undefined>} env
@@ -93,10 +103,11 @@ export function readGatewayPort(env = process.env) {
  * @param {Record<string, string | undefined>} env
  */
 export function readDoorbellConfig(env = process.env) {
-  const rawMode = (env.NEXUS_DOORBELL_MODE ?? DEFAULT_DOORBELL_MODE).trim().toLowerCase();
+  const rawMode = (env.NEXUS_DOORBELL_MODE ?? '').trim().toLowerCase();
   // 'bridge': media from a private go2rtc-compatible upstream (NEXUS_GO2RTC_URL) with no
   // eufy-security-ws; the bridge owns camera login, so this mode has no ring events.
-  const mode = rawMode === 'eufy' || rawMode === 'bridge' ? rawMode : 'mock';
+  // 'unset' and 'invalid' keep the doorbell off; the TV says so instead of showing a sample one.
+  const mode = rawMode === '' ? DEFAULT_DOORBELL_MODE : DOORBELL_MODES.has(rawMode) ? rawMode : 'invalid';
   const rawMax = env.NEXUS_DOORBELL_MAX_STREAM_SECONDS;
   let maxStreamSeconds = DEFAULT_DOORBELL_MAX_STREAM_SECONDS;
   if (rawMax !== undefined && rawMax.trim() !== '') {

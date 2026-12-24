@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Channel } from '../composables/useIptv'
 import { useIptvPlayback } from '../composables/useIptvPlayback'
+import { useBackLayer } from '../composables/useBackLayer'
 import './iptv-player.css'
 
 const props = defineProps<{ channel: Channel }>()
@@ -32,7 +33,7 @@ function reveal() {
 function shrink() {
   full.value = false
   reveal()
-  if (document.fullscreenElement === panel.value) void document.exitFullscreen().catch(() => {})
+  if (document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => {})
   void nextTick(() => expand.value?.focus({ preventScroll: true }))
 }
 
@@ -42,7 +43,8 @@ function toggle() {
   reveal()
   expand.value?.focus({ preventScroll: true })
   // In-app fullscreen remains available when the platform declines the browser API.
-  if (!document.fullscreenElement) void panel.value?.requestFullscreen?.().catch(() => {})
+  // The whole page goes fullscreen, not just this panel, so a doorbell ring can still appear on top.
+  if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => {})
 }
 
 function fullscreenChanged() {
@@ -55,14 +57,10 @@ function close() {
 }
 
 function keys(event: KeyboardEvent) {
-  const back = ['Escape', 'BrowserBack', 'GoBack', 'Backspace'].includes(event.key) || event.keyCode === 461
-  if (!full.value && !back) return
-  if (!visible.value && !back && !failed.value) {
+  if (!full.value) return
+  if (!visible.value && !failed.value) {
     reveal()
     expand.value?.focus()
-  } else if (back) {
-    if (full.value) shrink()
-    else close()
   } else if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) {
     reveal()
     const buttons = Array.from(panel.value!.querySelectorAll('button'))
@@ -77,6 +75,10 @@ function keys(event: KeyboardEvent) {
   event.preventDefault()
 }
 
+// Back leaves fullscreen first, then closes the player.
+useBackLayer(() => true, close)
+useBackLayer(() => full.value, shrink)
+
 watch(failed, () => {
   if (full.value || document.activeElement === document.body) expand.value?.focus()
 }, { flush: 'post' })
@@ -87,7 +89,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(timer)
   document.removeEventListener('fullscreenchange', fullscreenChanged)
-  if (document.fullscreenElement === panel.value) void document.exitFullscreen().catch(() => {})
+  if (full.value && document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => {})
 })
 </script>
 

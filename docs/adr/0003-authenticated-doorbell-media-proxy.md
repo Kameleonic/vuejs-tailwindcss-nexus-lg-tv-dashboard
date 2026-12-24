@@ -79,6 +79,27 @@ exposure, deployment, hardware changes or physical TV work.
   no upstream). Unlike library media, the live feed is chunked fragmented MP4: no Range/206, no
   `Content-Length`, and `Accept-Ranges` is not advertised.
 
+### Amendment, 2026-12-24 (audit fixes)
+
+- **A feed that fails ends the session.** The gateway stops the session and sends `stream_stopped`
+  with a reason: `feed_ended`, `feed_stalled` (15 s without data), `feed_no_video` (65 s without a
+  first byte) or `feed_unreachable`. A viewer leaving still does not end it (decision 4), a slow
+  viewer is not a stall, and one failed viewer does not end a session while another
+  has the feed open. A screen that cannot show the picture asks with `stream/stop?failedViewer=<id>&session=<sessionId>`,
+  which ends that session (`viewer_failed`) only if it is still running and no other screen has it open. The time limits are judgement values, not C31 measurements.
+- **The TV shows LIVE only while its picture moves**, and shows the reason with a way to try again.
+- **`mode` can be `unset` or `invalid`.** Mock mode must be chosen. Starting then returns 503
+  `doorbell_not_configured` or `doorbell_mode_invalid`.
+- **Revoking a device closes its open streams.** If the change cannot be saved, the route returns
+  500 `revocation_not_saved`; access still ends at once, and repeating the request retries the save.
+- **`eufy` mode keeps one idle connection** to the local Eufy service so rings arrive. It never
+  starts a livestream. Its battery cost has not been measured. `ringAlerts` in the status says
+  whether rings arrive (`ready`, `connecting`, `not_receiving`, `not_signed_in`, `device_missing`, or
+  `null` where the mode reports none), judged from the service's own answer and not from an open
+  connection. A fault is shown after 30 s. `configured` is `false` when the mode lacks a setting.
+- **Pairing management refuses requests from web pages** (any `Origin`), and every route refuses a
+  public host name that is not in `NEXUS_ALLOWED_HOSTS`, which blocks DNS rebinding.
+
 ## Consequences
 
 - The TV can start a stream without re-pairing; a PC sleep/power cycle preserves pairing and reconnects.

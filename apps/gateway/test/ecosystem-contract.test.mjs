@@ -160,9 +160,9 @@ describe('nexus-summary consumer behaviour on source-shaped responses', () => {
   });
 });
 
-describe('Eufy source gap: idle doorbell does not open the bridge listener', () => {
-  // Source: ensureEufySocket() is called only from startStream(). An idle doorbell in eufy mode
-  // never sends start_listening, so ring events are not delivered until a livestream starts.
+describe('Eufy ring listener: an idle doorbell listens but does not wake the camera', () => {
+  // Ring events arrive only on an open connection, so eufy mode keeps one while idle
+  // (user decision, 2026-12-24). It must never start a livestream by itself.
   function bridgeSpy(reply) {
     const sent = [];
     const listeners = new Map();
@@ -215,19 +215,19 @@ describe('Eufy source gap: idle doorbell does not open the bridge listener', () 
     return new Promise((resolve) => server.close(resolve));
   }
 
-  it('opens no bridge socket while idle', async () => {
+  it('listens for rings while idle without starting a livestream', async () => {
     const bridge = bridgeSpy(() => ({ type: 'result', success: true, messageId: 'x', result: {} }));
     const ctx = await startEufyServer(bridge);
     try {
       await fetch(`${ctx.url}/api/v1/doorbell/status`);
-      assert.equal(bridge.calls, 0);
-      assert.equal(bridge.sent.length, 0);
+      assert.equal(bridge.calls, 1, 'an idle doorbell should already be listening for rings');
+      assert.deepEqual(bridge.sent.map((m) => m.command), ['start_listening']);
     } finally {
       await stop(ctx.server);
     }
   });
 
-  it('opens the socket and starts listening only when a livestream starts', async () => {
+  it('reuses the listening socket when a livestream starts', async () => {
     const bridge = bridgeSpy((message) => ({ type: 'result', success: true, messageId: message.messageId, result: {} }));
     const ctx = await startEufyServer(bridge);
     try {
@@ -239,22 +239,11 @@ describe('Eufy source gap: idle doorbell does not open the bridge listener', () 
       await stop(ctx.server);
     }
   });
-
-  it('listens for rings while idle', { todo: 'ring events need a listener, which is only opened by startStream' }, async () => {
-    const bridge = bridgeSpy(() => ({ type: 'result', success: true, messageId: 'x', result: {} }));
-    const ctx = await startEufyServer(bridge);
-    try {
-      await fetch(`${ctx.url}/api/v1/doorbell/status`);
-      assert.equal(bridge.calls, 1, 'an idle doorbell should already be listening for rings');
-    } finally {
-      await stop(ctx.server);
-    }
-  });
 });
 
 describe('TV media proxy and cold-start states (mock mode)', () => {
   async function mockServer() {
-    const server = createGatewayServer({ env: {}, wakeDelayMs: 150, iptvRefresh: false });
+    const server = createGatewayServer({ env: { NEXUS_DOORBELL_MODE: 'mock' }, wakeDelayMs: 150, iptvRefresh: false });
     await listenOnLoopback(server, 0);
     const { address, port } = server.address();
     return { server, url: `http://${address}:${port}` };

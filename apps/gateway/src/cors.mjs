@@ -31,6 +31,26 @@ export function isAllowedLoopbackOrigin(origin) {
   );
 }
 
+// Names that public DNS cannot point at this gateway, so a hostile site cannot rebind them.
+const PRIVATE_HOST_SUFFIXES = ['.localhost', '.local', '.lan', '.home', '.internal', '.home.arpa'];
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const HOST_HEADER = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::\d{1,5})?$/;
+
+/**
+ * Guards against DNS rebinding: a web page can point its own name at this gateway, but the browser
+ * still sends that name in Host. IP addresses, single-word names and private suffixes are allowed;
+ * any other name must be listed in NEXUS_ALLOWED_HOSTS.
+ * @param {string | undefined} hostHeader
+ * @param {readonly string[]} [extraHosts]
+ */
+export function isAllowedHost(hostHeader, extraHosts = []) {
+  if (hostHeader === undefined) return true; // HTTP/1.0 tools; browsers always send Host.
+  const host = HOST_HEADER.exec(hostHeader.trim().toLowerCase())?.[1]?.replace(/\.$/, '');
+  if (!host) return false;
+  return host.startsWith('[') || IPV4.test(host) || !host.includes('.')
+    || PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix)) || extraHosts.includes(host);
+}
+
 /**
  * Evaluates the request Origin header and returns CORS headers or rejection status.
  * Requests without an Origin header (e.g. same-origin or non-browser) are allowed.

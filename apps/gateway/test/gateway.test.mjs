@@ -31,7 +31,7 @@ describe('gateway config validation', () => {
 
   it('reads doorbell mode and max stream seconds with safe defaults', () => {
     const def = readDoorbellConfig({});
-    assert.equal(def.mode, 'mock');
+    assert.equal(def.mode, 'unset');
     assert.equal(def.maxStreamSeconds, 120);
     assert.equal(def.go2rtcStream, 'doorbell_c31');
 
@@ -311,7 +311,7 @@ describe('gateway HTTP server, adapters, and D1 doorbell endpoints', () => {
     const ringChunk = await reader.read();
     const ringText = decoder.decode(ringChunk.value);
     assert.match(ringText, /event: ring/);
-    assert.match(ringText, /Front Door Ringing/);
+    assert.match(ringText, /Someone is at the front door/);
 
     controller.abort();
     await reader.cancel().catch(() => {});
@@ -699,7 +699,7 @@ describe('persistent paired TV device hash store', () => {
       assert.equal(verified?.deviceName, 'LG OLED C2');
 
       // Revoke in auth2 -> fresh auth3 must reject the revoked token.
-      assert.equal(auth2.revokeDevice(claimed.data.deviceId), true);
+      assert.deepEqual(auth2.revokeDevice(claimed.data.deviceId), { revoked: true, saved: true });
       const auth3 = createPairingAuth({ lanAuthRequired: true, storePath });
       assert.equal(auth3.verifyToken(claimed.data.token), null);
       assert.equal(auth3.listDevices().length, 0);

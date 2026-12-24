@@ -195,15 +195,7 @@ export function createMediaLibrary(options = {}) {
         'Content-Range': `bytes ${start}-${end}/${totalSize}`,
         'Content-Length': chunkLength,
       });
-      const stream = fs.createReadStream(realPath, { start, end });
-      stream.on('error', () => {
-        if (!res.headersSent) {
-          sendError(res, 500, 'stream_error', 'Could not read media stream.', corsHeaders);
-        } else {
-          res.destroy();
-        }
-      });
-      stream.pipe(res);
+      sendFile(res, fs.createReadStream(realPath, { start, end }));
       return;
     }
 
@@ -211,14 +203,14 @@ export function createMediaLibrary(options = {}) {
       ...baseHeaders,
       'Content-Length': totalSize,
     });
-    const stream = fs.createReadStream(realPath);
-    stream.on('error', () => {
-      if (!res.headersSent) {
-        sendError(res, 500, 'stream_error', 'Could not read media stream.', corsHeaders);
-      } else {
-        res.destroy();
-      }
-    });
+    sendFile(res, fs.createReadStream(realPath));
+  }
+
+  /** Pipes a file to a response whose headers are sent, and closes the file however it ends. */
+  function sendFile(res, stream) {
+    stream.on('error', () => res.destroy());
+    // pipe() leaves the file open when a player seeks or disconnects early.
+    res.once('close', () => stream.destroy());
     stream.pipe(res);
   }
 

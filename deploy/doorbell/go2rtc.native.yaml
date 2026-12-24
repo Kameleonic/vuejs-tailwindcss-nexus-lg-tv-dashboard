@@ -1,0 +1,20 @@
+# Used only by start-native.ps1. Everything listens on this PC only.
+# docker-compose.yml keeps using go2rtc.yaml, which must listen inside its container.
+api:
+  listen: "127.0.0.1:1984"
+
+# go2rtc reads its own ffmpeg sources back over RTSP, so this stays on, but on this PC only.
+rtsp:
+  listen: "127.0.0.1:8554"
+
+# Not used by Nexus. An empty value turns the listener off.
+webrtc:
+  listen: ""
+
+srtp:
+  listen: ""
+
+streams:
+  # Replace the placeholder source with your local eufy-security-ws relay once verified.
+  doorbell_c31:
+    - "ffmpeg:http://127.0.0.1:3000#video=copy#audio=aac"

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import HomeIcon from '../components/HomeIcon.vue'
 import ScreenHeader from '../components/ScreenHeader.vue'
 import { libraryNotice, liveLibraryNotice, mediaTypeLabels, type LibraryItem } from '../data/library'
+import { useBackLayer } from '../composables/useBackLayer'
+import { useGatewayAuthStore } from '../stores/gatewayAuth'
 import { useLibraryStore } from '../stores/library'
 import './media-screens.css'
 
@@ -14,6 +16,7 @@ const sampleArt: Readonly<Record<string, string>> = {
   'cartographers-winter': new URL('../assets/ambient.png', import.meta.url).href,
 }
 
+const auth = useGatewayAuthStore()
 const library = useLibraryStore()
 const root = ref<HTMLElement>()
 const selectedId = ref<string>()
@@ -59,24 +62,12 @@ async function closePlayback() {
   playBtn.value?.focus()
 }
 
-function onOverlayKey(event: KeyboardEvent) {
-  if (!playingItem.value) return
-  if (['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461) {
-    event.preventDefault()
-    event.stopPropagation()
-    closePlayback()
-  }
-}
+useBackLayer(() => Boolean(playingItem.value), () => void closePlayback())
 
 onMounted(async () => {
-  window.addEventListener('keydown', onOverlayKey, true)
   await library.load()
   await nextTick()
   root.value?.querySelector<HTMLElement>('[aria-current="true"], .media-empty')?.focus({ preventScroll: true })
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onOverlayKey, true)
 })
 </script>
 
@@ -86,12 +77,13 @@ onBeforeUnmount(() => {
 
     <div v-if="!selected" class="media-empty" tabindex="-1" :role="library.loadStatus === 'error' ? 'alert' : 'status'">
       <HomeIcon name="library" />
-      <p v-if="library.loadStatus === 'error'">Library is unavailable.</p>
+      <p v-if="library.loadStatus === 'error'">{{ auth.authState === 'revoked' ? 'This TV is no longer paired with Nexus.' : "Can't reach Nexus, so the library is unavailable." }}</p>
       <p v-else-if="library.loadStatus === 'loading'">Loading library…</p>
       <p v-else>No media in this catalogue.</p>
     </div>
 
     <template v-else>
+      <p v-if="library.stale" class="connection-hint" role="status">Can't reach Nexus. This list may be out of date.</p>
       <div class="library-grid">
         <section aria-labelledby="library-list-title" class="media-catalogue">
           <div class="media-section-heading">
@@ -99,7 +91,7 @@ onBeforeUnmount(() => {
               {{ library.dataSource === 'live' ? 'Local media' : 'Sample titles' }}
             </h2>
             <span class="media-mode" :data-mode="library.dataSource">
-              {{ library.dataSource === 'live' ? 'Live gateway' : 'Fictional sample' }}
+              {{ library.stale ? 'Last known list' : library.dataSource === 'live' ? 'Live gateway' : 'Fictional sample' }}
             </span>
           </div>
           <ul class="library-list">
@@ -195,6 +187,7 @@ onBeforeUnmount(() => {
         :src="playingItem.streamUrl"
         class="player-video"
         controls
+        controlslist="nofullscreen"
         autoplay
         playsinline
       />
