@@ -1,3 +1,6 @@
+import { SYNTHWAVE_CYCLE, roadDepth, roadDistance } from './palms'
+
+const GRID_ROWS = 24
 let car: HTMLImageElement | undefined
 let loading: Promise<void> | undefined
 const lights = new Map<string, HTMLCanvasElement>()
@@ -60,19 +63,20 @@ function wetReflection() {
 }
 
 function carPose(time: number) {
-  const x = 1143 + Math.sin(time * 0.31) * 21 + Math.sin(time * 0.12) * 9
-  const depth = 0.53 + Math.sin(time * 0.23) * 0.035
-  const y = 651 + 306 * depth + Math.sin(time * 2.1) * 1.1
+  const w = (2 * Math.PI) / SYNTHWAVE_CYCLE
+  const x = 1143 + Math.sin(w * time) * 16 + Math.sin(2 * w * time + 0.5) * 6
+  const depth = 0.53 + Math.sin(2 * w * time + 0.4) * 0.025
+  const y = 651 + 306 * depth + Math.sin(8 * w * time) * 1.1
   const width = 310 * (1 + (depth - 0.53) * 0.55)
   return { x, y, width, height: width * 897 / 1752 }
 }
 
 function roadLight(c: CanvasRenderingContext2D, time: number, x: number, y: number, width: number) {
-  const distance = time * 0.057 + Math.sin(time * 0.24) * 0.018
+  const distance = roadDistance(time)
   let rowLight = 0
-  for (let i = 0; i < 16; i++) {
-    const p = (i / 16 + distance) % 1
-    const rowY = 651 + 306 * p / (3.2 - 2.2 * p)
+  for (let i = 0; i < GRID_ROWS; i++) {
+    const p = (i / GRID_ROWS + distance) % 1
+    const rowY = 651 + 306 * roadDepth(p)
     rowLight = Math.max(rowLight, Math.exp(-Math.abs(rowY - y) / 8))
   }
   c.globalCompositeOperation = 'lighter'
@@ -82,13 +86,14 @@ function roadLight(c: CanvasRenderingContext2D, time: number, x: number, y: numb
 }
 
 function tailLights(c: CanvasRenderingContext2D, time: number, x: number, top: number, width: number, height: number) {
+  const w = (2 * Math.PI) / SYNTHWAVE_CYCLE
   c.globalCompositeOperation = 'lighter'
   for (const side of [-1, 1]) {
     const tx = x + side * width * 0.29, ty = top + height * 0.55
-    splash(c, '#ff155e', tx, ty, width * 0.40, height * 0.19, 0.42 + 0.07 * Math.sin(time * 1.4))
+    splash(c, '#ff155e', tx, ty, width * 0.40, height * 0.19, 0.42 + 0.07 * Math.sin(5 * w * time))
     for (let j = 0; j < 4; j++) {
       const sx = x + side * width * (0.11 + j * 0.095)
-      splash(c, '#ff457f', sx, ty + Math.sin(time * 2 - j) * 0.35, width * 0.11, 9, 0.36)
+      splash(c, '#ff457f', sx, ty + Math.sin(8 * w * time - j) * 0.35, width * 0.11, 9, 0.36)
     }
   }
   c.globalCompositeOperation = 'source-over'
@@ -97,6 +102,7 @@ function tailLights(c: CanvasRenderingContext2D, time: number, x: number, top: n
 /** Rear-view cruiser and wet-road lighting in the 1672 × 941 artwork space. */
 export function drawCruiser(c: CanvasRenderingContext2D, time: number): void {
   if (!car) return
+  const w = (2 * Math.PI) / SYNTHWAVE_CYCLE
   const { x, y, width, height } = carPose(time)
   c.save()
   c.globalAlpha = 1
@@ -105,7 +111,7 @@ export function drawCruiser(c: CanvasRenderingContext2D, time: number): void {
   c.beginPath()
   c.rect(0, y, 1672, 941 - y)
   c.clip()
-  c.globalAlpha = 0.8 + Math.sin(time * 1.8) * 0.08
+  c.globalAlpha = 0.8 + Math.sin(7 * w * time) * 0.08
   c.drawImage(wetReflection(), x - width * 0.64, y - 3, width * 1.28, 143)
   c.restore()
   roadLight(c, time, x, y, width)

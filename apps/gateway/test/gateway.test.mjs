@@ -441,9 +441,12 @@ describe('Phase C opaque-ID media catalog and Sunshine handoff probe', () => {
     mediaServer = createGatewayServer({
       env: {
         NEXUS_MEDIA_ROOT: tmpDir,
-        NEXUS_SUNSHINE_URL: 'http://127.0.0.1:47990',
+        NEXUS_SUNSHINE_URL: 'http://127.0.0.1:47989',
       },
-      fetchImpl: async () => new Response('Unauthorized', { status: 401 }),
+      fetchImpl: async (url) =>
+        String(url).endsWith('/serverinfo')
+          ? new Response('<root status_code="200"><state>SUNSHINE_SERVER_FREE</state></root>', { status: 200 })
+          : new Response('Unauthorized', { status: 401 }),
     });
     await listenOnLoopback(mediaServer, 0);
     const addr = mediaServer.address();
@@ -492,6 +495,46 @@ describe('Phase C opaque-ID media catalog and Sunshine handoff probe', () => {
 
     const rejected = await probeSunshine({ rawUrl: 'https://public.example:47990' });
     assert.equal(rejected.state, 'unknown');
+  });
+
+  it('probes Sunshine GameStream serverinfo over plain HTTP, defaulting to port 47989', async () => {
+    const xml = (state) => `<root status_code="200"><uniqueid>x</uniqueid><state>${state}</state></root>`;
+    let requested;
+    const free = await probeSunshine({
+      rawUrl: 'http://127.0.0.1',
+      fetchImpl: async (url) => {
+        requested = String(url);
+        return new Response(xml('SUNSHINE_SERVER_FREE'), { status: 200 });
+      },
+    });
+    assert.equal(requested, 'http://127.0.0.1:47989/serverinfo');
+    assert.deepEqual([free.state, free.detail], ['available', 'Online']);
+
+    const busy = await probeSunshine({
+      rawUrl: 'http://127.0.0.1:47989',
+      fetchImpl: async () => new Response(xml('SUNSHINE_SERVER_BUSY'), { status: 200 }),
+    });
+    assert.deepEqual([busy.state, busy.detail], ['available', 'Online · streaming']);
+
+    const notSunshine = await probeSunshine({
+      rawUrl: 'http://127.0.0.1:47989',
+      fetchImpl: async () => new Response('<html>hello</html>', { status: 200 }),
+    });
+    assert.deepEqual([notSunshine.state, notSunshine.detail], ['offline', 'Not a Sunshine host']);
+
+    const missing = await probeSunshine({
+      rawUrl: 'http://127.0.0.1:47989',
+      fetchImpl: async () => new Response('Not Found', { status: 404 }),
+    });
+    assert.deepEqual([missing.state, missing.detail], ['offline', 'HTTP 404']);
+
+    const down = await probeSunshine({
+      rawUrl: 'http://127.0.0.1:47989',
+      fetchImpl: async () => {
+        throw new TypeError('connect ECONNREFUSED');
+      },
+    });
+    assert.deepEqual([down.state, down.detail], ['offline', 'Offline']);
   });
 });
 

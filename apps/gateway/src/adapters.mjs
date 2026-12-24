@@ -165,9 +165,15 @@ export async function probeDevSwarm({ rawUrl, token, fetchImpl = globalThis.fetc
   }
 }
 
+const SUNSHINE_GAMESTREAM_PORT = '47989';
+const SUNSHINE_SERVERINFO_MAX_BYTES = 16 * 1024;
+const SUNSHINE_STATE_PATTERN = /<state>(SUNSHINE_SERVER_(?:BUSY|FREE))<\/state>/;
+
 /**
- * Probes a local Sunshine PC streaming host (private/loopback allowlisted, 2s timeout).
- * HTTP 200, 401, or 403 indicates Sunshine is online and responding.
+ * Probes a local Sunshine PC streaming host (private/loopback allowlisted).
+ * Plain HTTP targets the unauthenticated GameStream `serverinfo` endpoint (port 47989 when
+ * none is given; see ADR 0013) and is online only when it reports a Sunshine server state.
+ * HTTPS targets the admin page, where HTTP 200, 401 or 403 means Sunshine is responding.
  * @param {{ rawUrl?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} options
  */
 export async function probeSunshine({ rawUrl, fetchImpl = globalThis.fetch, timeoutMs = ADAPTER_TIMEOUT_MS }) {
@@ -177,6 +183,28 @@ export async function probeSunshine({ rawUrl, fetchImpl = globalThis.fetch, time
   const baseUrl = parsePrivateUpstreamUrl(rawUrl);
   if (!baseUrl) {
     return { id: 'sunshine', name: 'Sunshine PC host', state: 'unknown', detail: 'Rejected non-private host' };
+  }
+  if (baseUrl.protocol === 'http:') {
+    if (baseUrl.port === '') baseUrl.port = SUNSHINE_GAMESTREAM_PORT;
+    try {
+      const res = await fetchWithTimeout(new URL('/serverinfo', baseUrl).toString(), { Accept: 'application/xml, text/xml' }, fetchImpl, timeoutMs);
+      if (!res.ok) {
+        return { id: 'sunshine', name: 'Sunshine PC host', state: 'offline', detail: `HTTP ${res.status}` };
+      }
+      const body = (await res.text()).slice(0, SUNSHINE_SERVERINFO_MAX_BYTES);
+      const serverState = SUNSHINE_STATE_PATTERN.exec(body)?.[1];
+      if (!serverState) {
+        return { id: 'sunshine', name: 'Sunshine PC host', state: 'offline', detail: 'Not a Sunshine host' };
+      }
+      return {
+        id: 'sunshine',
+        name: 'Sunshine PC host',
+        state: 'available',
+        detail: serverState === 'SUNSHINE_SERVER_BUSY' ? 'Online · streaming' : 'Online',
+      };
+    } catch {
+      return { id: 'sunshine', name: 'Sunshine PC host', state: 'offline', detail: 'Offline' };
+    }
   }
   const target = new URL('/', baseUrl).toString();
   try {

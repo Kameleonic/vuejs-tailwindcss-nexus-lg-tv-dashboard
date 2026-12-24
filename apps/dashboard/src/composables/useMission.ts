@@ -1,8 +1,170 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
+import type { ServiceState } from '../data/dashboard'
 
 const empty = { cpu: null, memory: null, storage: null, downMbps: null, upMbps: null }
 type Metrics = Record<keyof typeof empty, number | null>
+
+export interface EcosystemNodeStatus {
+  state: ServiceState
+  detail: string
+}
+
+export interface DevSwarmStatus extends EcosystemNodeStatus {
+  emergencyStop: boolean
+  stale: boolean
+  counts: {
+    running: number
+    queued: number
+    needsReview: number
+    blocked: number
+    doneToday: number
+  } | null
+}
+
+export interface DecisionEvent {
+  id: string
+  label: string
+  source: string
+  tone: 'active' | 'review' | 'alert' | 'idle'
+}
+
+export interface EcosystemSnapshot {
+  mode: 'live' | 'mock'
+  nas: EcosystemNodeStatus
+  sunshine: EcosystemNodeStatus
+  devswarm: DevSwarmStatus
+  doorbell: EcosystemNodeStatus & { ringing: boolean }
+  iot: EcosystemNodeStatus
+  decisions: DecisionEvent[]
+  swarmText: string
+}
+
+function toServiceState(value: unknown): ServiceState {
+  return value === 'available' || value === 'offline' || value === 'unknown' ? value : 'unknown'
+}
+
+function toNonNegInt(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback
+}
+
+function decisionTone(status: string): DecisionEvent['tone'] {
+  const normalized = status.toLowerCase()
+  if (normalized.includes('block') || normalized.includes('fail') || normalized.includes('error') || normalized.includes('ring')) return 'alert'
+  if (normalized.includes('review') || normalized.includes('queue') || normalized.includes('wait')) return 'review'
+  if (normalized.includes('run') || normalized.includes('done') || normalized.includes('ready') || normalized.includes('play')) return 'active'
+  return 'idle'
+}
+
+export function defaultEcosystem(): EcosystemSnapshot {
+  return {
+    mode: 'mock',
+    nas: { state: 'unknown', detail: 'Unavailable' },
+    sunshine: { state: 'unknown', detail: 'Unavailable' },
+    devswarm: { state: 'unknown', detail: 'Unavailable', emergencyStop: false, stale: false, counts: null },
+    doorbell: { state: 'unknown', detail: 'Standby', ringing: false },
+    iot: { state: 'unknown', detail: 'Not configured' },
+    decisions: [],
+    swarmText: 'Unavailable',
+  }
+}
+
+export function parseEcosystemStatus(payload: unknown, now = Date.now()): EcosystemSnapshot {
+  const base = defaultEcosystem()
+  if (!payload || typeof payload !== 'object') return base
+  const data = payload as Record<string, unknown>
+  const integrations = (data.integrations && typeof data.integrations === 'object' ? data.integrations : {}) as Record<string, any>
+  const services = Array.isArray(data.services) ? (data.services as Array<Record<string, unknown>>) : []
+  const findService = (id: string) => services.find((s) => s?.id === id)
+
+  const nasRaw = integrations.nas ?? findService('nas')
+  const nas: EcosystemNodeStatus = {
+    state: toServiceState(nasRaw?.state),
+    detail: typeof nasRaw?.detail === 'string' && nasRaw.detail ? nasRaw.detail : 'Unavailable',
+  }
+
+  const sunshineRaw = integrations.sunshine ?? findService('sunshine')
+  const sunshine: EcosystemNodeStatus = {
+    state: toServiceState(sunshineRaw?.state),
+    detail: typeof sunshineRaw?.detail === 'string' && sunshineRaw.detail ? sunshineRaw.detail : 'Unavailable',
+  }
+
+  const iotRaw = integrations.homeAssistant ?? findService('home-assistant')
+  const iot: EcosystemNodeStatus = {
+    state: toServiceState(iotRaw?.state),
+    detail: typeof iotRaw?.detail === 'string' && iotRaw.detail ? iotRaw.detail : 'Not configured',
+  }
+
+  const doorbellRaw = integrations.doorbell
+  const doorbellStateRaw = typeof doorbellRaw?.state === 'string' ? doorbellRaw.state : ''
+  const doorbellRinging = doorbellStateRaw === 'ringing' || doorbellRaw?.lastEvent?.type === 'ring'
+  const doorbell: EcosystemSnapshot['doorbell'] = {
+    state: doorbellRaw ? (doorbellStateRaw === 'offline' ? 'offline' : 'available') : 'unknown',
+    detail: doorbellRinging
+      ? 'Ring detected'
+      : doorbellStateRaw === 'live'
+        ? 'Live feed'
+        : doorbellRaw?.lastEvent?.type
+          ? `Last: ${String(doorbellRaw.lastEvent.type).replace(/_/g, ' ')}`
+          : 'Standby',
+    ringing: doorbellRinging,
+  }
+
+  const worker = integrations.devswarm ?? findService('devswarm')
+  const countsRaw = worker?.summary?.counts
+  const checkedAt = Date.parse(worker?.summary?.checked_at)
+  const age = Number.isFinite(checkedAt) ? Math.abs(now - checkedAt) : Infinity
+  const validCounts = [countsRaw?.running, countsRaw?.queued].every((n) => Number.isSafeInteger(n) && n >= 0)
+  const swarmStale = worker?.state === 'available' && validCounts && age > 300_000
+  const counts = worker?.state === 'available' && validCounts
+    ? {
+        running: toNonNegInt(countsRaw.running),
+        queued: toNonNegInt(countsRaw.queued),
+        needsReview: toNonNegInt(countsRaw.needs_review),
+        blocked: toNonNegInt(countsRaw.blocked),
+        doneToday: toNonNegInt(countsRaw.done_today),
+      }
+    : null
+
+  let swarmText = worker?.detail === 'Not configured' ? 'Not configured' : 'Unavailable'
+  if (counts) {
+    swarmText = swarmStale ? 'Stale summary' : `${counts.running} running · ${counts.queued} queued`
+  }
+
+  const devswarm: DevSwarmStatus = {
+    state: toServiceState(worker?.state),
+    detail: typeof worker?.detail === 'string' && worker.detail ? worker.detail : swarmText,
+    emergencyStop: Boolean(worker?.summary?.emergency_stop),
+    stale: swarmStale,
+    counts,
+  }
+
+  const rawActivity = Array.isArray(data.recentActivity) ? data.recentActivity : []
+  const decisions: DecisionEvent[] = rawActivity
+    .slice(0, 4)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => {
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : 'Ecosystem event'
+      const source = typeof item.source === 'string' && item.source.trim() ? item.source.trim() : 'gateway'
+      return {
+        id: typeof item.id === 'string' && item.id ? item.id : `event-${idx}`,
+        label,
+        source,
+        tone: decisionTone(label),
+      }
+    })
+
+  return {
+    mode: data.mode === 'live' ? 'live' : 'mock',
+    nas,
+    sunshine,
+    devswarm,
+    doorbell,
+    iot,
+    decisions,
+    swarmText,
+  }
+}
 
 export function parseMetrics(payload: unknown, now = Date.now()) {
   const raw = payload as Metrics & { checkedAt: string }
@@ -23,11 +185,14 @@ export function useMission() {
   const auth = useGatewayAuthStore()
   const metrics = ref<Metrics>({ ...empty })
   const history = ref<(number | null)[]>([])
+  const upHistory = ref<(number | null)[]>([])
   const live = ref(false)
   const busy = ref(false)
   const pc = ref(false)
   const swarm = ref('Unknown')
+  const ecosystem = ref<EcosystemSnapshot>(defaultEcosystem())
   const status = ref('Connecting…')
+  const lastSampleAt = ref<number | null>(null)
   let timer: ReturnType<typeof setTimeout>
   let request: AbortController | null = null
   let lastSample = 0
@@ -46,19 +211,10 @@ export function useMission() {
   async function services(signal: AbortSignal) {
     const data = await get('status', signal).catch(() => null)
     if (signal.aborted) return
-    const integrations = data?.integrations
-    pc.value = integrations?.sunshine?.state === 'available'
-    const worker = integrations?.devswarm
-    const age = Date.now() - Date.parse(worker?.summary?.checked_at)
-    const counts = worker?.summary?.counts
-    const valid = [counts?.running, counts?.queued].every(n => Number.isSafeInteger(n) && n >= 0)
-    if (worker?.state === 'available' && valid) {
-      swarm.value = Math.abs(age) <= 300000
-        ? counts.running + ' running · ' + counts.queued + ' queued'
-        : 'Stale summary'
-    } else {
-      swarm.value = worker?.detail === 'Not configured' ? 'Not configured' : 'Unavailable'
-    }
+    const parsed = parseEcosystemStatus(data)
+    ecosystem.value = parsed
+    pc.value = parsed.sunshine.state === 'available'
+    swarm.value = parsed.swarmText
     lastServices = Date.now()
   }
 
@@ -75,7 +231,9 @@ export function useMission() {
       metrics.value = sample.metrics
       if (lastSample !== sample.timestamp) {
         history.value = [...history.value, sample.metrics.downMbps].slice(-60)
+        upHistory.value = [...upHistory.value, sample.metrics.upMbps].slice(-60)
         lastSample = sample.timestamp
+        lastSampleAt.value = sample.timestamp
       }
       live.value = true
       status.value = 'Live · ' + new Date(lastSample).toLocaleTimeString('en-GB')
@@ -85,7 +243,7 @@ export function useMission() {
       live.value = pc.value = false
       lastServices = 0
       swarm.value = 'Unavailable'
-      history.value = []
+      ecosystem.value = defaultEcosystem()
       status.value = lastSample ? 'Stale · ' + new Date(lastSample).toLocaleTimeString('en-GB') : 'Unavailable'
     } finally {
       clearTimeout(timeout)
@@ -114,5 +272,5 @@ export function useMission() {
     request?.abort()
     document.removeEventListener('visibilitychange', visibility)
   })
-  return { metrics, live, pc, swarm, history, refresh, busy, status }
+  return { metrics, live, pc, swarm, ecosystem, history, upHistory, lastSampleAt, refresh, busy, status }
 }

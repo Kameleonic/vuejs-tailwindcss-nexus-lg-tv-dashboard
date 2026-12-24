@@ -1,6 +1,14 @@
-// Artwork-space replacement layers for the Synthwave sun and reflective grid.
+import { loadCruiser } from './cruiser'
+import { SYNTHWAVE_CYCLE, drawPalms, roadDepth, roadDistance, splitPalms } from './palms'
+
+// Artwork-space replacement layers for the Synthwave sun, mountains, palms and reflective grid.
 const cx = 1155, cy = 470, radius = 289
 const vx = 1143, horizon = 651
+const GRID_ROWS = 24
+export const synthSkyUrl = new URL('../assets/synth-sky.png', import.meta.url).href
+const ridgesUrl = new URL('../assets/synth-ridges.png', import.meta.url).href
+const palmsUrl = new URL('../assets/synth-palms.png', import.meta.url).href
+
 let sun: HTMLCanvasElement | undefined
 let floor: HTMLCanvasElement | undefined
 
@@ -64,32 +72,38 @@ function floorTexture() {
   return floor
 }
 
-function clipSun(c: CanvasRenderingContext2D) {
-  // Follow the foreground palms and the mountain ridge in the source artwork.
-  c.beginPath()
-  c.moveTo(830, 160)
-  c.lineTo(1460, 160)
-  for (const [x, y] of [[1350, 255], [1337, 296], [1343, 338], [1354, 312],
-    [1363, 317], [1384, 292], [1450, 307], [1450, 392], [1430, 405],
-    [1418, 424], [1413, 445], [1424, 427], [1450, 424], [1450, 550],
-    [1410, 555], [1390, 569], [1366, 579], [1354, 577], [1342, 580],
-    [1310, 573], [1280, 588], [1266, 594], [1237, 593], [1219, 602],
-    [1205, 601], [1174, 610], [1147, 616], [1122, 605], [1109, 604],
-    [1076, 593], [1042, 596], [1022, 590], [1004, 591], [977, 578],
-    [952, 574], [934, 562], [910, 565], [864, 546], [830, 520]]) c.lineTo(x, y)
-  c.closePath()
-  c.clip()
+function clipSun(c: CanvasRenderingContext2D, clipBakedScenery: boolean) {
+  if (clipBakedScenery) {
+    // Follow the foreground palms and the mountain ridge in the fallback artwork.
+    c.beginPath()
+    c.moveTo(830, 160)
+    c.lineTo(1460, 160)
+    for (const [x, y] of [[1350, 255], [1337, 296], [1343, 338], [1354, 312],
+      [1363, 317], [1384, 292], [1450, 307], [1450, 392], [1430, 405],
+      [1418, 424], [1413, 445], [1424, 427], [1450, 424], [1450, 550],
+      [1410, 555], [1390, 569], [1366, 579], [1354, 577], [1342, 580],
+      [1310, 573], [1280, 588], [1266, 594], [1237, 593], [1219, 602],
+      [1205, 601], [1174, 610], [1147, 616], [1122, 605], [1109, 604],
+      [1076, 593], [1042, 596], [1022, 590], [1004, 591], [977, 578],
+      [952, 574], [934, 562], [910, 565], [864, 546], [830, 520]]) c.lineTo(x, y)
+    c.closePath()
+    c.clip()
+  } else {
+    c.beginPath()
+    c.rect(cx - radius - 2, 0, radius * 2 + 4, horizon + 2)
+    c.clip()
+  }
   c.beginPath()
   c.arc(cx, cy, radius, 0, Math.PI * 2)
   c.clip()
 }
 
-function drawSun(c: CanvasRenderingContext2D, time: number) {
+function drawSun(c: CanvasRenderingContext2D, time: number, clipBakedScenery: boolean) {
   c.save()
-  clipSun(c)
+  clipSun(c, clipBakedScenery)
   c.drawImage(sunTexture(), cx - 290, cy - 290)
-  // Gaps travel continuously downward; the upper cap stays intact.
-  const offset = (time * 24) % 42
+  // Gaps travel continuously downward; 14 stripes roll over per 24 s master cycle.
+  const offset = ((time / SYNTHWAVE_CYCLE) * 14 * 42) % 42
   c.fillStyle = '#920048'
   for (let i = -1; i < 13; i++) {
     const y = 315 + i * 42 + offset
@@ -99,10 +113,14 @@ function drawSun(c: CanvasRenderingContext2D, time: number) {
   c.restore()
 }
 
-function clipFloor(c: CanvasRenderingContext2D) {
+function clipFloor(c: CanvasRenderingContext2D, clipBakedScenery: boolean) {
   c.beginPath()
   c.moveTo(0, 651)
-  for (const [x, y] of [[1143, 651], [1240, 657], [1390, 668], [1520, 675], [1672, 679]]) c.lineTo(x, y)
+  if (clipBakedScenery) {
+    for (const [x, y] of [[1143, 651], [1240, 657], [1390, 668], [1520, 675], [1672, 679]]) c.lineTo(x, y)
+  } else {
+    c.lineTo(1672, 651)
+  }
   c.lineTo(1672, 941)
   c.lineTo(0, 941)
   c.closePath()
@@ -123,16 +141,15 @@ function drawRails(c: CanvasRenderingContext2D) {
   }
 }
 
-function drawFloor(c: CanvasRenderingContext2D, time: number) {
+function drawFloor(c: CanvasRenderingContext2D, time: number, clipBakedScenery: boolean) {
   c.save()
-  clipFloor(c)
+  clipFloor(c, clipBakedScenery)
   c.drawImage(floorTexture(), 0, horizon)
-  // Project equally spaced rows in road space. Each accelerates and grows
-  // towards the viewer, passing off the bottom before it can wrap.
-  const distance = time * 0.057 + Math.sin(time * 0.24) * 0.018
-  for (let i = 0; i < 16; i++) {
-    const p = (i / 16 + distance) % 1
-    const depth = p / (3.2 - 2.2 * p)
+  // Project equally spaced rows in road space; 24 rows advance 1 full cycle per 24 s.
+  const distance = roadDistance(time)
+  for (let i = 0; i < GRID_ROWS; i++) {
+    const p = (i / GRID_ROWS + distance) % 1
+    const depth = roadDepth(p)
     const y = horizon + 306 * depth
     c.globalAlpha = Math.min(1, p * 9) * (0.26 + p * 0.62)
     c.strokeStyle = '#40ceff'
@@ -150,12 +167,76 @@ function drawFloor(c: CanvasRenderingContext2D, time: number) {
   c.restore()
 }
 
+export interface SynthwaveLayers {
+  drawMountains(context: CanvasRenderingContext2D, time: number): void
+  drawPalms(context: CanvasRenderingContext2D, time: number): void
+}
+
+function sliceRidge(sheet: HTMLImageElement, row: number): HTMLCanvasElement {
+  const tileW = sheet.width
+  const tileH = Math.floor(sheet.height / 2)
+  const tile = canvas(tileW, tileH)
+  tile.getContext('2d')!.drawImage(sheet, 0, row * tileH, tileW, tileH, 0, 0, tileW, tileH)
+  return tile
+}
+
+function drawRidgeBand(c: CanvasRenderingContext2D, tile: HTMLCanvasElement, drawW: number, drawH: number, offset: number, baseY: number) {
+  const shift = ((offset % drawW) + drawW) % drawW
+  for (let x = -shift; x < 1672; x += drawW) {
+    c.drawImage(tile, x, baseY - drawH, drawW, drawH)
+  }
+}
+
+async function decoded(url: string) {
+  const image = new Image()
+  image.src = url
+  await image.decode()
+  return image
+}
+
+let pending: Promise<SynthwaveLayers> | undefined
+let cachedLayers: SynthwaveLayers | undefined
+
+export function getSynthwaveLayers(): SynthwaveLayers | undefined {
+  return cachedLayers
+}
+
+export function loadSynthwave(): Promise<SynthwaveLayers> {
+  return pending ??= Promise.all([decoded(synthSkyUrl), decoded(ridgesUrl), decoded(palmsUrl), loadCruiser()])
+    .then(([, ridgesSheet, palmsSheet]) => {
+      const farRidge = sliceRidge(ridgesSheet, 0)
+      const nearRidge = sliceRidge(ridgesSheet, 1)
+      const palmVariants = splitPalms(palmsSheet, 4)
+      cachedLayers = {
+        drawMountains(c, time) {
+          c.save()
+          c.globalAlpha = 1
+          c.globalCompositeOperation = 'source-over'
+          // Distant ridge advances 1 half-width tile (836 px) per 24 s; nearer advances 1 full tile (1672 px).
+          drawRidgeBand(c, farRidge, 836, 118, (time / SYNTHWAVE_CYCLE) * 836, horizon + 2)
+          drawRidgeBand(c, nearRidge, 1672, 165, (time / SYNTHWAVE_CYCLE) * 1672, horizon + 3)
+          c.restore()
+        },
+        drawPalms(c, time) {
+          drawPalms(c, time, palmVariants)
+        },
+      }
+      return cachedLayers
+    })
+    .catch(error => {
+      pending = undefined
+      cachedLayers = undefined
+      throw error
+    })
+}
+
 /** Draw in the original 1672 × 941 wallpaper coordinates. */
-export function drawSynthscape(context: CanvasRenderingContext2D, time: number): void {
+export function drawSynthscape(context: CanvasRenderingContext2D, time: number, layers?: SynthwaveLayers): void {
   context.save()
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'
-  drawSun(context, time)
-  drawFloor(context, time)
+  drawSun(context, time, !layers)
+  layers?.drawMountains(context, time)
+  drawFloor(context, time, !layers)
   context.restore()
 }

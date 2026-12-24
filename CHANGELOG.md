@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased – Main Dev PC on the Mission map
+
+- The Mission map shows a **Main Dev PC** node on the ecosystem bus as the host of the Nexus Gateway, Sunshine and DevSwarm, which now sit beneath it in a new "On Dev PC" tier. The PC shows as online whenever the gateway answers.
+- The Sunshine status check now reads Sunshine's unauthenticated GameStream `serverinfo` endpoint when `NEXUS_SUNSHINE_URL` is plain HTTP (port 47989 if none is given). It reports "Online", or "Online · streaming" while a game runs, instead of treating the missing `/` page as offline. HTTPS addresses still check the admin page.
+
 ## Unreleased – Recent IPTV channels
 
 - Home shows **Continue on IPTV** with up to four recently watched channels, and Recent activity lists the last three. Choosing one opens the TV Guide and starts that channel. Channels are remembered only after their video starts, and only on this TV. [IPTV guide](docs/iptv.md)
@@ -18,6 +23,8 @@
 - The Gaming screen lists games from a gateway catalogue file, with box art. Choosing one checks the PC's Sunshine host, can wake the PC, and opens Moonlight TV straight into that game. If another game is running, Nexus offers to resume it. [ADR 0013](docs/adr/0013-pc-game-launch.md)
 
 ## Unreleased — Animated backgrounds
+
+- Synthwave now runs as an exact 24-second seamless driving loop with a clean sky plate, animated striped sun, two independent parallax mountain ridges, four roadside palm variants with contact shadows and wet-road reflections, and a coupe with grid-synchronised lighting and periodic suspension.
 
 - Neon Horizon gains passing shuttles, Tokyo Midnight a ferry with a broken reflection, Arctic Pulse a migrating flock and drifting ice, Obsidian a rotating satellite, and Synthwave a coupe lit by the moving grid. Four lakes now refract their painted reflections. Studio’s miniature Home preview animates with the selected background.
 

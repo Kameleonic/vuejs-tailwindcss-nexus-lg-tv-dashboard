@@ -1,4 +1,6 @@
-import { drawSynthscape } from './synthscape'
+import { drawSynthscape, getSynthwaveLayers, loadSynthwave, synthSkyUrl } from './synthscape'
+export { loadSynthwave, synthSkyUrl }
+import { SYNTHWAVE_CYCLE } from './palms'
 import { drawCruiser } from './cruiser'
 import { drawAirship, drawFerry } from './transit'
 import { drawFjord, drawSatellite } from './polar'
@@ -564,22 +566,54 @@ const synthwave: Scene = {
   image: { width: 1672, height: 941 },
   label: 'A retro coupe chasing the striped sunset along a rolling neon grid',
   create(random, width, height) {
+    const w = (2 * Math.PI) / SYNTHWAVE_CYCLE
+    const stars = makeStars(random, 48, width, 0, height * 0.46, ['#ffffff', '#ffb6f0', '#c9b6ff'])
+      .filter(star => star.x < 880 || star.y < 160)
+      .map(star => ({ ...star, speed: Math.max(2, Math.round(star.speed * 3)) * w }))
     return {
       random,
-      stars: makeStars(random, 48, width, 0, height * 0.46, ['#ffffff', '#ffb6f0', '#c9b6ff'])
-        .filter(star => star.x < 880 || star.y < 160),
-      meteor: makeMeteor(random, 0, width, height, 14),
+      stars,
+      meteor: {
+        start: 8.5,
+        x: between(random, width * 0.42, width * 0.88),
+        y: between(random, height * 0.05, height * 0.24),
+        angle: between(random, 2.55, 2.85),
+        length: between(random, width * 0.1, width * 0.16),
+      },
     }
   },
   draw(context, frame, state: { stars: Star[]; random: Random; meteor: Meteor }) {
     const { time } = frame
+    const cycleTime = ((time % SYNTHWAVE_CYCLE) + SYNTHWAVE_CYCLE) % SYNTHWAVE_CYCLE
+    const w = (2 * Math.PI) / SYNTHWAVE_CYCLE
     context.globalCompositeOperation = 'lighter'
-    drawStars(context, state.stars, time * 0.65)
-    state.meteor = drawMeteor(context, state.meteor, time, '#ffb6f0', state.random, frame, 29)
-    drawSynthscape(context, time)
-    const pulse = 0.5 + 0.5 * Math.sin(time * 0.55)
+    for (const star of state.stars) {
+      const twinkle = 0.5 + 0.5 * Math.sin(cycleTime * star.speed + star.phase)
+      const depth = star.size / 15
+      const x = star.x + Math.sin(w * cycleTime + star.phase * 0.15) * depth * 10
+      const y = star.y + Math.cos(w * cycleTime + star.phase * 0.15) * depth * 4
+      drawSprite(context, glow(star.color), x, y, star.size * (0.7 + twinkle * 0.6), undefined, star.base * (0.25 + twinkle * 0.75))
+    }
+    const meteorAge = cycleTime - state.meteor.start
+    if (meteorAge >= 0 && meteorAge <= 1.1) {
+      const progress = meteorAge / 1.1
+      const headX = state.meteor.x + Math.cos(state.meteor.angle) * state.meteor.length * progress * 1.4
+      const headY = state.meteor.y + Math.sin(state.meteor.angle) * state.meteor.length * progress * 1.4
+      const fade = Math.sin(Math.PI * progress)
+      context.save()
+      context.translate(headX, headY)
+      context.rotate(state.meteor.angle)
+      drawSprite(context, band('#ffb6f0'), -state.meteor.length * 0.28, 0, state.meteor.length * 0.6, 8, fade)
+      context.restore()
+      drawSprite(context, glow('#ffb6f0'), headX, headY, 22, undefined, fade)
+    }
+    const layers = getSynthwaveLayers()
+    drawSynthscape(context, time, layers)
+    const pulse = 0.5 + 0.5 * Math.sin(2 * w * cycleTime)
+    context.globalCompositeOperation = 'lighter'
     drawSprite(context, band('#ff4fd8'), 1143, 651, 1040, 54, 0.31 + pulse * 0.17)
     drawSprite(context, glow('#ffb673'), 1143, 651, 220, 90, 0.3 + pulse * 0.21)
+    layers?.drawPalms(context, time)
     drawCruiser(context, time)
   },
 }

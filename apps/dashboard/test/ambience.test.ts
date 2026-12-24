@@ -4,6 +4,7 @@ import { appearanceThemes } from '../src/data/appearance.ts';
 import { coverTransform, isSceneId, sceneIds, scenes, seededRandom } from '../src/ambience/scenes.ts';
 import { planes } from '../src/ambience/planes.ts';
 import { drawSynthscape } from '../src/ambience/synthscape.ts';
+import { SYNTHWAVE_CYCLE, drawPalms, palmPose } from '../src/ambience/palms.ts';
 import { drivePose, planeMotion } from '../src/ambience/motion.ts';
 import { drawWheels } from '../src/ambience/wheels.ts';
 import { createRoad } from '../src/ambience/road.ts';
@@ -357,11 +358,12 @@ describe('animated theme backgrounds', () => {
     assert.ok(stripeTravel > 0 && stripeTravel < 2, 'sun stripes scroll downward at 30 fps');
     assert.ok(rowTravel > 0 && rowTravel < 2, 'grid rows approach the viewer at 30 fps');
     assert.ok(Math.abs(stripeTravel - rowTravel) > 0.05, 'stripes and grid move independently');
-    const beforeWrap = sample(1.75 - 1 / 300);
-    const afterWrap = sample(1.75 + 1 / 300);
+    const rollover = 24 / 14;
+    const beforeWrap = sample(rollover - 1 / 300);
+    const afterWrap = sample(rollover + 1 / 300);
     assert.ok(afterWrap.stripeOpacities[0] < 0.02, 'a new stripe fades in at the rollover');
     assert.ok(Math.abs(beforeWrap.stripes[0] - afterWrap.stripes[1]) < 1, 'the previous stripe keeps moving through rollover');
-    for (const time of [1.75, 29, 120]) sample(time);
+    for (const time of [rollover, 29, 120]) sample(time);
     assert.equal(spriteGradients, warmedGradients, 'reuses cached Synthwave gradients over time');
   });
 
@@ -447,5 +449,56 @@ describe('animated theme backgrounds', () => {
     const right = coverTransform(800, 900, image, 1, 0.5);
     assert.equal(right.scale, 1);
     assert.equal(right.x, -800);
+  });
+
+  it('loops Synthwave seamlessly across the 24-second master cycle', (test) => {
+    installSpriteCanvas(test, recordingContext(checkFinite));
+    const trees = Array.from({ length: 4 }, (_, index) => ({ id: index, width: 400, height: 560 }) as unknown as HTMLCanvasElement);
+
+    function traceScene(time: number) {
+      const commands: unknown[][] = [];
+      const context = recordingContext((command, values) => {
+        checkFinite(command, values);
+        commands.push([command, ...values]);
+      });
+      const { image, create, draw } = scenes.synthwave;
+      const state = create(seededRandom(7), image.width, image.height) as never;
+      draw(context, { ...image, time, delta: 0 }, state);
+      drawPalms(context, time, trees);
+      return commands;
+    }
+
+    function assertCommandsMatch(actual: unknown[][], expected: unknown[][], label: string) {
+      assert.equal(actual.length, expected.length, `${label}: command count`);
+      for (let i = 0; i < actual.length; i++) {
+        assert.equal(actual[i].length, expected[i].length, `${label}: arg count at ${i}`);
+        for (let j = 0; j < actual[i].length; j++) {
+          const a = actual[i][j], b = expected[i][j];
+          if (typeof a === 'number' && typeof b === 'number') {
+            assert.ok(Math.abs(a - b) < 1e-6, `${label}: ${a} vs ${b} at [${i}][${j}]`);
+          } else {
+            assert.deepEqual(a, b, `${label}: arg [${i}][${j}]`);
+          }
+        }
+      }
+    }
+
+    assertCommandsMatch(traceScene(SYNTHWAVE_CYCLE), traceScene(0), 'frame 720 matches frame 0');
+    assertCommandsMatch(traceScene(SYNTHWAVE_CYCLE + 1 / 30), traceScene(1 / 30), 'velocity after seam matches start');
+
+    const camStart = planeMotion(0, 'synthwave');
+    const camEnd = planeMotion(SYNTHWAVE_CYCLE, 'synthwave');
+    for (const key of Object.keys(camStart) as (keyof typeof camStart)[]) {
+      assert.ok(Math.abs(camStart[key] - camEnd[key]) < 1e-9, `camera ${key} returns to start at 24s`);
+    }
+
+    // Verify roadside palms grow and sweep outward on both shoulders and wrap smoothly across the seam.
+    for (const lane of [0, 1]) {
+      const a = palmPose(SYNTHWAVE_CYCLE - 1 / 30, lane, 0);
+      const b = palmPose(0, lane, 0);
+      const c = palmPose(1 / 30, lane, 0);
+      assert.ok(c.y >= b.y && b.y >= a.y, `lane ${lane} palm advances toward camera across seam`);
+      assert.ok(Math.abs(c.y - b.y - (b.y - a.y)) < 0.25, `lane ${lane} palm speed is continuous across seam`);
+    }
   });
 });

@@ -24,6 +24,10 @@ Use one clock per visible scene for the background, moving subjects and light ef
 
 For water, sample 32 shallow strips from the decoded wallpaper. Shoreline masks keep refraction inside the lake, with additional holes for the large Arctic ice formations. Compose the passing subjects above that surface. Studio’s miniature Home view now uses the same component. Shallow headers focus on the subject while retaining a common crop for art and animation.
 
+### Synthwave 24-second layered loop · 2026-12-20
+
+Synthwave now loads a clean sky plate (`synth-sky.png`), two seamless horizontal mountain ridge bands (`synth-ridges.png`), and four isolated roadside palm variants (`synth-palms.png`) on demand alongside `cruiser.png`, keeping `synthwave.png` as the static/decode-failure fallback. All animated elements—star twinkle, deterministic shooting star, horizon pulse, 14-stripe sun rollover, far/near ridge scroll (836 px and 1672 px per cycle), 24-row perspective grid, 2-cycle roadside palms with shadows and wet reflections, coupe suspension, and camera overscan offsets—are locked to integer harmonics of the 24-second master cycle (720 unique frames at 30 fps) so positions and velocities match across the seam.
+
 ## Consequences
 
 The three additional PNGs for these subjects add 5.29 MB to the package. Load them on demand and share them across views. The satellite adds CPU work and the extra Studio preview adds another active surface. Offscreen and covered views still use the existing pause logic.

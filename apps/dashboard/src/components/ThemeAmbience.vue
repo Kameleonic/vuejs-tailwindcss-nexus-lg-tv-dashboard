@@ -3,7 +3,7 @@
 // same cover crop. The parent still holds the unanimated fallback artwork.
 import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { loadDrive, skyUrl } from '../ambience/drive'
-import { loadCruiser } from '../ambience/cruiser'
+import { loadSynthwave, synthSkyUrl } from '../ambience/synthscape'
 import { loadIce } from '../ambience/polar'
 import { loadTransit } from '../ambience/transit'
 import { drawRipples } from '../ambience/ripples'
@@ -30,7 +30,8 @@ const foreground = ref<HTMLElement>()
 const comet = ref<HTMLElement>()
 const texture = computed(() => appearanceThemes.find(theme => theme.id === props.scene)?.url)
 const drive = shallowRef<Awaited<ReturnType<typeof loadDrive>>>()
-const backdrop = computed(() => drive.value ? skyUrl : texture.value)
+const synthReady = ref(false)
+const backdrop = computed(() => drive.value ? skyUrl : (props.scene === 'synthwave' && synthReady.value ? synthSkyUrl : texture.value))
 let generation = 0
 let waterSource: HTMLImageElement | undefined
 let motionScale = 1
@@ -106,7 +107,8 @@ async function prepareLayers(token: number, scene: string, url: string) {
     const paint = await loadDrive(url)
     if (token === generation) drive.value = paint
   } else if (scene === 'synthwave') {
-    await loadCruiser()
+    await loadSynthwave()
+    if (token === generation) synthReady.value = true
   } else {
     // Reuse the wallpaper resource already fetched for the CSS planes.
     const source = new Image()
@@ -121,6 +123,7 @@ async function prepareLayers(token: number, scene: string, url: string) {
 function load() {
   const token = ++generation
   drive.value = undefined
+  synthReady.value = false
   waterSource = undefined
   if (texture.value) void prepareLayers(token, props.scene, texture.value)
     .catch(() => { /* Keep the original wallpaper if a plate cannot decode. */ })
