@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useBackLayer } from '../composables/useBackLayer'
 import type { EcosystemSnapshot } from '../composables/useMission'
 import { appearance, currentTheme } from '../data/appearance'
 import type { MissionNodeId } from './MissionMap.vue'
@@ -238,6 +239,8 @@ const detail = computed<DetailSpec>(() => {
   }
 })
 
+useBackLayer(() => true, () => emit('close'))
+
 function getFocusable() {
   if (!dialogEl.value) return []
   return Array.from(dialogEl.value.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])'))
@@ -245,13 +248,6 @@ function getFocusable() {
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  if (['Escape', 'Backspace', 'BrowserBack', 'GoBack'].includes(event.key) || event.keyCode === 461) {
-    event.preventDefault()
-    event.stopPropagation()
-    emit('close')
-    return
-  }
-
   if (event.key === 'Tab' || event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
     const controls = getFocusable()
     if (!controls.length) return

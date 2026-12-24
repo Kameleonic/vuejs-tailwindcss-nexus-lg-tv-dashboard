@@ -91,3 +91,12 @@ test('parseEcosystemStatus extracts ecosystem nodes, DevSwarm counts, and decisi
   assert.equal(eco.decisions.length, 4)
   assert.deepEqual(eco.decisions.map((d) => d.tone), ['review', 'alert', 'idle', 'active'])
 })
+
+test('the Mission doorbell stops ringing with the ring, and never looks online before it is set up', () => {
+  const door = (doorbell: object) => parseEcosystemStatus({ integrations: { doorbell } }).doorbell
+  const ring = { lastEvent: { type: 'ring' } }
+  assert.deepEqual(door({ mode: 'eufy', state: 'ringing', ...ring }), { state: 'available', detail: 'Ring detected', ringing: true })
+  assert.deepEqual(door({ mode: 'eufy', state: 'sleeping', ...ring }), { state: 'available', detail: 'Last: ring', ringing: false })
+  assert.deepEqual(door({ mode: 'unset', state: 'offline' }), { state: 'unknown', detail: 'Not set up', ringing: false })
+  assert.deepEqual(door({ mode: 'mock', state: 'sleeping' }), { state: 'available', detail: 'Demo · Standby', ringing: false })
+})

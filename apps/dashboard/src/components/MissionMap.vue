@@ -141,7 +141,7 @@ const ecosystemNodes = computed<TierNode[]>(() => {
       y: BUS_Y,
       pipY: 358,
       state: doorState,
-      sub: eco?.doorbell.ringing ? 'Ringing' : stateLabel(doorState, eco?.doorbell.detail ?? 'Standby'),
+      sub: eco?.doorbell.ringing ? 'Ringing' : doorState === 'offline' ? 'Offline' : gatewayLive.value ? eco?.doorbell.detail ?? 'Standby' : 'Standby',
       path: 'M660 278 V344 Q660 358 674 358 H777 Q791 358 791 372 V412',
       gate: eco?.doorbell.ringing ? 'alert' : doorState === 'available' ? 'active' : 'idle',
     },

@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useGatewayAuthStore } from '../stores/gatewayAuth'
 import type { ServiceState } from '../data/dashboard'
+import { doorbellSetup, doorbellSummary } from '../data/doorbellText'
 
 const empty = { cpu: null, memory: null, storage: null, downMbps: null, upMbps: null }
 type Metrics = Record<keyof typeof empty, number | null>
@@ -97,16 +98,19 @@ export function parseEcosystemStatus(payload: unknown, now = Date.now()): Ecosys
 
   const doorbellRaw = integrations.doorbell
   const doorbellStateRaw = typeof doorbellRaw?.state === 'string' ? doorbellRaw.state : ''
-  const doorbellRinging = doorbellStateRaw === 'ringing' || doorbellRaw?.lastEvent?.type === 'ring'
+  const doorbellSetupState = doorbellSetup(doorbellRaw ?? { mode: 'unset' }, true, true)
+  const doorbellReady = ['ready', 'demo'].includes(doorbellSetupState)
+  const doorbellRinging = doorbellReady && doorbellStateRaw === 'ringing'
+  const doorbellNow = doorbellRinging
+    ? 'Ring detected'
+    : doorbellStateRaw === 'live'
+      ? 'Live feed'
+      : doorbellRaw?.lastEvent?.type
+        ? `Last: ${String(doorbellRaw.lastEvent.type).replace(/_/g, ' ')}`
+        : 'Standby'
   const doorbell: EcosystemSnapshot['doorbell'] = {
-    state: doorbellRaw ? (doorbellStateRaw === 'offline' ? 'offline' : 'available') : 'unknown',
-    detail: doorbellRinging
-      ? 'Ring detected'
-      : doorbellStateRaw === 'live'
-        ? 'Live feed'
-        : doorbellRaw?.lastEvent?.type
-          ? `Last: ${String(doorbellRaw.lastEvent.type).replace(/_/g, ' ')}`
-          : 'Standby',
+    state: doorbellRaw && doorbellReady ? (doorbellStateRaw === 'offline' ? 'offline' : 'available') : 'unknown',
+    detail: doorbellRaw ? doorbellSummary(doorbellSetupState, doorbellNow) : 'Standby',
     ringing: doorbellRinging,
   }
 

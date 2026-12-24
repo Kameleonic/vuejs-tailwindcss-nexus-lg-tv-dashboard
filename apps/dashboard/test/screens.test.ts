@@ -1,11 +1,13 @@
 // The ring banner, Front Door and Home as they ship: the real components, mounted on a small fake page.
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
-import { nextTick, ref } from 'vue';
+import { h, nextTick, ref } from 'vue';
 import App from '../src/App.vue';
+import MissionNodeDetail from '../src/components/MissionNodeDetail.vue';
 import RingBanner from '../src/components/RingBanner.vue';
 import { installOkGuard } from '../src/composables/okGuard.ts';
 import { installBackNavigation, useBackLayer } from '../src/composables/useBackLayer.ts';
+import { parseEcosystemStatus } from '../src/composables/useMission.ts';
 import { useDashboardStore } from '../src/stores/dashboard.ts';
 import { useDoorbellStore, type DoorbellSession, type DoorbellStatus } from '../src/stores/doorbell.ts';
 import { useGatewayAuthStore } from '../src/stores/gatewayAuth.ts';
@@ -583,5 +585,23 @@ describe('the app as a whole', () => {
     t.mock.timers.tick(15000);
     await settle();
     assert.equal(doorbell.setup, 'ready');
+  });
+});
+
+describe('Mission Control', () => {
+  it('closes the open node details when the TV goes back, and stays on the screen', async (t) => {
+    const { pinia } = openPage(t, async () => { throw offline; });
+    let closed = 0;
+    const metrics = { cpu: null, memory: null, storage: null, downMbps: null, upMbps: null };
+    const details = () => h(MissionNodeDetail, {
+      nodeId: 'doorbell', live: true, pc: false, browser: true, status: '', metrics, ecosystem: parseEcosystemStatus({}), activeNodeCount: 0,
+      onClose: () => { closed += 1; },
+    });
+    const shown = await show({ render: details }, pinia, '/');
+    installBackNavigation(shown.router, window as unknown as Window);
+    await shown.router.push('/mission');
+    shown.router.back();
+    await settle();
+    assert.deepEqual([closed, shown.router.currentRoute.value.path], [1, '/mission']);
   });
 });

@@ -21,6 +21,7 @@
 - A failed guide refresh keeps the guide and the channel you are watching.
 - A paired TV no longer shows sample films or services when the gateway is down or its library is empty. In an outage it shows the last real data with its time.
 - Turning animations off no longer blanks the app after a visit to Mission Control.
+- Mission Control says when the doorbell is not set up or is the demo, and stops showing Ringing once the ring is over. It checks every 30 seconds, so it can miss a short ring; the ring banner does not.
 - Doorbell video with keyframes 2 s or more apart plays without constant skipping.
 
 **On the gateway**
